@@ -1,7 +1,7 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
-  getHabits, getTasks, addTask, deleteTask, completeTask, uncompleteTask,
-  toggleHabitForDay, getHabitLog, today, checkAndAddCelebration
+  getHabits, getTasks, addTask, deleteTask, completeTask, uncompleteTask, postponeTask,
+  toggleHabitForDay, getHabitLog, today, addDays, parseDate, isHabitScheduled, getDayStats, checkAndAddCelebration
 } from "../store";
 import NorthstarLogo from "../NorthstarLogo";
 
@@ -18,28 +18,34 @@ export default function HabitsScreen({ theme, onOpenSettings }) {
   const [habits, setHabits]           = useState([]);
   const [tasks, setTasks]             = useState([]);
   const [habitLog, setHabitLog]       = useState({});
+  const [pane, setPane]               = useState("habits"); // habits | tasks
   const [showTaskForm, setShowTaskForm] = useState(false);
   const [taskName, setTaskName]       = useState("");
   const [taskArea, setTaskArea]       = useState("health");
   const [taskDue, setTaskDue]         = useState("today");
   const [taskDate, setTaskDate]       = useState("");
+  const [postponeId, setPostponeId]   = useState(null);
+  const [showUpcoming, setShowUpcoming] = useState(false);
   const [celebration, setCelebration] = useState(null);
   const [shareVisible, setShareVisible] = useState(false);
+  const touch = useRef(null);
 
   const todayStr = today();
-  const dayName = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"][new Date().getDay()];
+  const dateObj = parseDate(todayStr);
+  const dayName = dateObj.toLocaleDateString("en-US", { weekday:"long" });
+  const dateLabel = dateObj.toLocaleDateString("en-US", { month:"long", day:"numeric" });
 
   useEffect(() => { reload(); }, []);
-
-  function reload() {
-    setHabits(getHabits());
-    setTasks(getTasks());
-    setHabitLog(getHabitLog());
-  }
+  function reload() { setHabits(getHabits()); setTasks(getTasks()); setHabitLog(getHabitLog()); }
 
   function areaColor(id) { const a = AREAS.find(x=>x.id===id); return a?(theme.isDark?a.darkColor:a.color):theme.accent; }
   function areaLabel(id) { return AREAS.find(x=>x.id===id)?.label||id; }
   function isHabitDone(id) { return !!(habitLog[todayStr]&&habitLog[todayStr][id]); }
+  function niceDate(d) {
+    if (d === todayStr) return "Today";
+    if (d === addDays(todayStr, 1)) return "Tomorrow";
+    return parseDate(d).toLocaleDateString("en-US", { month:"short", day:"numeric" });
+  }
 
   function handleToggleHabit(id) {
     const wasDone = isHabitDone(id);
@@ -53,31 +59,85 @@ export default function HabitsScreen({ theme, onOpenSettings }) {
       }
     }
   }
-
   function handleCompleteTask(id) { completeTask(id); reload(); }
   function handleUncompleteTask(id) { uncompleteTask(id); reload(); }
   function handleDeleteTask(id) { deleteTask(id); reload(); }
+  function handlePostpone(id, to) { if (!to) return; postponeTask(id, to); setPostponeId(null); reload(); }
 
   function handleAddTask() {
     if (!taskName.trim()) return;
-    addTask({ name:taskName.trim(), area:taskArea, due:taskDue==="date"?(taskDate||"custom"):taskDue });
+    let due = todayStr;
+    if (taskDue === "tomorrow") due = addDays(todayStr, 1);
+    if (taskDue === "week") due = addDays(todayStr, (7 - dateObj.getDay()) % 7);
+    if (taskDue === "date" && taskDate) due = taskDate;
+    addTask({ name:taskName.trim(), area:taskArea, due });
     setTaskName(""); setTaskArea("health"); setTaskDue("today"); setTaskDate("");
     setShowTaskForm(false);
     reload();
   }
 
-  const activeTasks    = tasks.filter(t=>!t.done);
-  const completedToday = tasks.filter(t=>t.done&&t.completedAt===todayStr);
-  const doneHabits     = habits.filter(h=>isHabitDone(h.id)).length;
-  const doneTasks      = completedToday.length;
-  const total          = habits.length + activeTasks.length;
-  const done           = doneHabits + doneTasks;
-  const pct            = total>0?Math.round((done/total)*100):0;
-  const bestStreak     = Math.max(0,...habits.map(h=>h.streak||0));
+  // swipe left/right between Habits and Tasks
+  function onTouchStart(e) { const t = e.touches[0]; touch.current = { x:t.clientX, y:t.clientY }; }
+  function onTouchEnd(e) {
+    if (!touch.current) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - touch.current.x, dy = t.clientY - touch.current.y;
+    touch.current = null;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    if (dx < 0) setPane("tasks"); else setPane("habits");
+  }
+
+  const todayHabits   = habits.filter(h => isHabitScheduled(h, todayStr));
+  const stats         = getDayStats(todayStr);
+  const overdue       = tasks.filter(t => !t.done && t.due < todayStr);
+  const dueToday      = tasks.filter(t => !t.done && t.due === todayStr);
+  const upcoming      = tasks.filter(t => !t.done && t.due > todayStr).sort((a,b)=>a.due.localeCompare(b.due));
+  const completedToday = tasks.filter(t => t.done && t.completedAt === todayStr);
+  const openNow       = overdue.length + dueToday.length;
+  // Bar counts habits + tasks that matter today (overdue count too, so it can't be gamed by ignoring them)
+  const total = todayHabits.length + openNow + completedToday.length;
+  const done  = todayHabits.filter(h=>isHabitDone(h.id)).length + completedToday.length;
+  const pct   = total>0?Math.round((done/total)*100):0;
   const S = theme;
 
+  function taskRow(t, kind) {
+    const color = areaColor(t.area);
+    const isOver = kind === "overdue";
+    return (
+      <div key={t.id} style={{ background:S.card, border:`0.5px solid ${S.border}`, borderLeft:`3px solid ${isOver?S.amber:color}`, borderRadius:10, margin:"0 16px 7px" }}>
+        <div style={{ display:"flex", alignItems:"flex-start", gap:11, padding:"11px 13px" }}>
+          <div onClick={()=>handleCompleteTask(t.id)} style={{ width:20, height:20, borderRadius:5, border:`1.5px solid ${S.borderMed}`, cursor:"pointer", flexShrink:0, marginTop:1 }}/>
+          <div style={{ flex:1, minWidth:0 }}>
+            <div style={{ fontSize:14, color:S.textPrimary }}>{t.name}</div>
+            <div style={{ fontSize:11, marginTop:3, display:"flex", gap:6, alignItems:"center", flexWrap:"wrap" }}>
+              <span style={{ color:isOver?S.amber:S.textHint, fontWeight:isOver?500:400 }}>{isOver?`Overdue · ${niceDate(t.due)}`:`Due ${niceDate(t.due)}`}</span>
+              <span style={{ fontSize:10, padding:"1px 6px", borderRadius:20, background:S.surface, color:S.textSecondary }}>{areaLabel(t.area)}</span>
+              {t.postponed>0 && <span style={{ color:S.textHint }}>moved {t.postponed}x</span>}
+            </div>
+          </div>
+          <button onClick={()=>setPostponeId(postponeId===t.id?null:t.id)} style={{ background:"none", border:"none", cursor:"pointer", color:S.textSecondary, fontSize:12, fontFamily:"inherit", padding:"2px 4px" }}>Postpone</button>
+          <button onClick={()=>handleDeleteTask(t.id)} aria-label="Delete task" style={{ background:"none", border:"none", cursor:"pointer", color:S.textHint, fontSize:16, padding:"0 2px" }}>×</button>
+        </div>
+        {postponeId===t.id && (
+          <div style={{ display:"flex", gap:6, padding:"0 13px 11px 44px", flexWrap:"wrap", alignItems:"center" }}>
+            {[["Tomorrow",addDays(todayStr,1)],["In 3 days",addDays(todayStr,3)],["Next week",addDays(todayStr,7)]].map(([l,d])=>(
+              <div key={l} onClick={()=>handlePostpone(t.id,d)} style={{ padding:"5px 11px", borderRadius:20, fontSize:12, border:`1px solid ${S.borderMed}`, color:S.textSecondary, background:S.surface, cursor:"pointer" }}>{l}</div>
+            ))}
+            <input type="date" min={todayStr} onChange={e=>handlePostpone(t.id,e.target.value)} style={{ background:S.surface, border:`0.5px solid ${S.borderMed}`, borderRadius:8, padding:"4px 8px", fontSize:12, color:S.textPrimary, fontFamily:"inherit" }}/>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const label = (text, right) => (
+    <div style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:S.textHint, textTransform:"uppercase", padding:"14px 20px 7px", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+      <span>{text}</span>{right}
+    </div>
+  );
+
   return (
-    <div>
+    <div onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ minHeight:"70vh" }}>
       {/* Milestone celebration */}
       {celebration && (
         <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.7)", zIndex:200, display:"flex", alignItems:"center", justifyContent:"center", padding:24 }}>
@@ -103,11 +163,11 @@ export default function HabitsScreen({ theme, onOpenSettings }) {
             <div style={{ background:S.surface, borderRadius:12, padding:16, marginBottom:16 }}>
               <div style={{ fontSize:28, fontWeight:600, color:S.textPrimary, marginBottom:4 }}>{pct}% complete</div>
               <div style={{ fontSize:13, color:S.textSecondary, marginBottom:12 }}>{dayName}</div>
-              {habits.filter(h=>isHabitDone(h.id)).map(h => (
+              {todayHabits.filter(h=>isHabitDone(h.id)).map(h => (
                 <div key={h.id} style={{ display:"flex", alignItems:"center", gap:8, marginBottom:5 }}>
                   <span style={{ color:S.accent, fontSize:12 }}>✓</span>
                   <span style={{ fontSize:13, color:S.textPrimary }}>{h.name}</span>
-                  <span style={{ fontSize:11, color:S.textHint, marginLeft:"auto" }}>🔥 {h.streak}d</span>
+                  <span style={{ fontSize:11, color:S.textHint, marginLeft:"auto" }}>{h.streak}d streak</span>
                 </div>
               ))}
               <div style={{ marginTop:12, fontSize:11, color:S.textHint, textAlign:"center", fontStyle:"italic" }}>Northstar</div>
@@ -119,14 +179,14 @@ export default function HabitsScreen({ theme, onOpenSettings }) {
       )}
 
       {/* Header */}
-      <div style={{ background:S.card, borderBottom:`0.5px solid ${S.border}`, padding:"14px 20px 12px" }}>
-        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:4 }}>
+      <div style={{ background:S.card, borderBottom:`0.5px solid ${S.border}`, padding:"14px 20px 14px" }}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:6 }}>
           <div style={{ display:"flex", alignItems:"center", gap:8 }}>
             <NorthstarLogo size={18} isDark={S.isDark}/>
             <span style={{ fontSize:11, fontWeight:500, letterSpacing:"0.12em", color:S.textHint, textTransform:"uppercase" }}>Northstar</span>
           </div>
           <div style={{ display:"flex", gap:8, alignItems:"center" }}>
-            <button onClick={() => setShareVisible(true)} style={{ background:"none", border:"none", cursor:"pointer", padding:0, display:"flex", alignItems:"center" }}>
+            <button onClick={() => setShareVisible(true)} aria-label="Share progress" style={{ background:"none", border:"none", cursor:"pointer", padding:0, display:"flex", alignItems:"center" }}>
               <svg width="20" height="20" viewBox="0 0 100 100" fill="none">
                 <path d="M50 10 L50 65" stroke={S.textHint} strokeWidth="8" strokeLinecap="round"/>
                 <path d="M30 30 L50 10 L70 30" stroke={S.textHint} strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" fill="none"/>
@@ -134,135 +194,110 @@ export default function HabitsScreen({ theme, onOpenSettings }) {
               </svg>
             </button>
             <button onClick={S.toggleTheme} style={{ display:"flex", alignItems:"center", gap:6, background:"transparent", border:`1.5px solid ${S.themeBtnBorder}`, borderRadius:20, padding:"5px 12px", fontSize:12, fontWeight:500, color:S.themeBtnText, cursor:"pointer" }}>
-              {S.isDark?"☀️ Light":"🌙 Dark"}
+              {S.isDark?"Light":"Dark"}
             </button>
           </div>
         </div>
-        <h1 style={{ fontSize:22, fontWeight:500, color:S.textPrimary }}>Today</h1>
-        <p style={{ fontSize:13, color:S.textSecondary, marginTop:1 }}>{dayName} · {done} of {total} complete</p>
-      </div>
+        <h1 style={{ fontSize:26, fontWeight:500, color:S.textPrimary, fontFamily:"'DM Serif Display',serif" }}>Today</h1>
+        <p style={{ fontSize:13, color:S.textSecondary, marginTop:1 }}>{dayName}, {dateLabel}</p>
 
-      {/* Progress bar */}
-      <div style={{ padding:"12px 16px 4px" }}>
-        <div style={{ display:"flex", justifyContent:"space-between", fontSize:12, color:S.textSecondary, marginBottom:5 }}>
-          <span>Today's progress</span><span>{pct}%</span>
+        <div style={{ display:"flex", justifyContent:"space-between", fontSize:12, color:S.textSecondary, margin:"14px 0 5px" }}>
+          <span>{done} of {total} complete</span><span style={{ color:S.accent, fontWeight:500 }}>{pct}%</span>
         </div>
-        <div style={{ height:5, background:S.border, borderRadius:3 }}>
-          <div style={{ height:5, borderRadius:3, background:S.accent, width:`${pct}%`, transition:"width 0.35s" }}/>
+        <div style={{ height:7, background:S.border, borderRadius:4 }}>
+          <div style={{ height:7, borderRadius:4, background:S.accent, width:`${pct}%`, transition:"width 0.35s" }}/>
         </div>
       </div>
 
-      {/* Stats */}
-      <div style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:8, margin:"10px 16px 4px" }}>
-        {[{n:`${doneHabits}/${habits.length}`,l:"Habits"},{n:`${doneTasks}/${activeTasks.length+doneTasks}`,l:"Tasks"},{n:`${bestStreak}d`,l:"Best streak"}].map(s => (
-          <div key={s.l} style={{ background:S.surface, borderRadius:8, padding:"10px 12px" }}>
-            <div style={{ fontSize:18, fontWeight:500, color:S.textPrimary }}>{s.n}</div>
-            <div style={{ fontSize:10, color:S.textSecondary, marginTop:1 }}>{s.l}</div>
-          </div>
+      {/* Habits / Tasks switch (also swipeable) */}
+      <div style={{ display:"flex", margin:"14px 16px 2px", background:S.surface, borderRadius:10, padding:3 }}>
+        {[["habits",`Habits ${todayHabits.filter(h=>isHabitDone(h.id)).length}/${todayHabits.length}`],["tasks",`Tasks${openNow?` · ${openNow} open`:""}`]].map(([id,l])=>(
+          <div key={id} onClick={()=>setPane(id)} style={{ flex:1, textAlign:"center", padding:"8px 0", borderRadius:8, fontSize:13, fontWeight:500, cursor:"pointer", background:pane===id?S.card:"transparent", color:pane===id?S.textPrimary:S.textSecondary, transition:"all 0.15s" }}>{l}</div>
         ))}
       </div>
 
-      {/* Habits */}
-      <div style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:S.textHint, textTransform:"uppercase", padding:"14px 20px 7px", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
-        <span>My Habits</span>
-        <button onClick={onOpenSettings} style={{ fontSize:12, color:S.accent, background:"none", border:"none", cursor:"pointer", fontFamily:"inherit", fontWeight:500 }}>Edit in Settings →</button>
-      </div>
-
-      {habits.length === 0 && (
-        <div style={{ margin:"0 16px 8px", background:S.surface, borderRadius:10, padding:"14px 16px", borderLeft:`3px solid ${S.amber}` }}>
-          <div style={{ fontSize:13, color:S.textSecondary }}>No habits set yet. Add your daily disciplines in Settings.</div>
-          <button onClick={onOpenSettings} style={{ marginTop:8, fontSize:12, color:S.accent, background:"none", border:"none", cursor:"pointer", fontFamily:"inherit", fontWeight:500, padding:0 }}>Go to Settings →</button>
-        </div>
-      )}
-
-      {habits.map(h => {
-        const color = areaColor(h.area);
-        const isDone = isHabitDone(h.id);
-        return (
-          <div key={h.id} style={{ background:S.card, border:`0.5px solid ${S.border}`, borderLeft:`3px solid ${color}`, borderRadius:10, margin:"0 16px 7px" }}>
-            <div style={{ display:"flex", alignItems:"center", gap:11, padding:"11px 13px" }}>
-              <div onClick={() => handleToggleHabit(h.id)} style={{ width:24, height:24, borderRadius:"50%", border:`1.5px solid ${isDone?color:S.borderMed}`, background:isDone?color:"transparent", display:"flex", alignItems:"center", justifyContent:"center", cursor:"pointer", flexShrink:0, transition:"all 0.15s" }}>
-                {isDone && <span style={{ color:"white", fontSize:12 }}>✓</span>}
-              </div>
-              <div style={{ flex:1 }}>
-                <div style={{ fontSize:14, fontWeight:500, color:isDone?S.textHint:S.textPrimary, textDecoration:isDone?"line-through":"none" }}>{h.name}</div>
-                <div style={{ display:"flex", gap:6, marginTop:3, alignItems:"center" }}>
-                  <span style={{ fontSize:10, padding:"2px 7px", borderRadius:20, background:S.surface, color:S.textSecondary }}>{areaLabel(h.area)}</span>
-                  <span style={{ fontSize:11, color:S.textHint }}>🔥 {(h.streak||0)>0?`${h.streak}d streak`:"Start today"}</span>
+      {pane==="habits" && (<>
+        {label("My Habits", <button onClick={onOpenSettings} style={{ fontSize:12, color:S.accent, background:"none", border:"none", cursor:"pointer", fontFamily:"inherit", fontWeight:500 }}>Edit in Settings →</button>)}
+        {habits.length === 0 && (
+          <div style={{ margin:"0 16px 8px", background:S.surface, borderRadius:10, padding:"14px 16px", borderLeft:`3px solid ${S.amber}` }}>
+            <div style={{ fontSize:13, color:S.textSecondary }}>No habits yet. Add your daily disciplines in Settings.</div>
+            <button onClick={onOpenSettings} style={{ marginTop:8, fontSize:12, color:S.accent, background:"none", border:"none", cursor:"pointer", fontFamily:"inherit", fontWeight:500, padding:0 }}>Go to Settings →</button>
+          </div>
+        )}
+        {habits.length > 0 && todayHabits.length === 0 && (
+          <div style={{ margin:"0 16px 8px", background:S.surface, borderRadius:10, padding:"14px 16px", fontSize:13, color:S.textSecondary }}>Nothing scheduled today. Rest day.</div>
+        )}
+        {todayHabits.map(h => {
+          const color = areaColor(h.area);
+          const isDone = isHabitDone(h.id);
+          return (
+            <div key={h.id} onClick={() => handleToggleHabit(h.id)} style={{ background:S.card, border:`0.5px solid ${S.border}`, borderLeft:`3px solid ${color}`, borderRadius:10, margin:"0 16px 7px", cursor:"pointer" }}>
+              <div style={{ display:"flex", alignItems:"center", gap:12, padding:"12px 13px" }}>
+                <div style={{ width:26, height:26, borderRadius:"50%", border:`1.5px solid ${isDone?color:S.borderMed}`, background:isDone?color:"transparent", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0, transition:"all 0.15s" }}>
+                  {isDone && <span style={{ color:"white", fontSize:13 }}>✓</span>}
+                </div>
+                <div style={{ flex:1 }}>
+                  <div style={{ fontSize:14, fontWeight:500, color:isDone?S.textHint:S.textPrimary, textDecoration:isDone?"line-through":"none" }}>{h.name}</div>
+                  <div style={{ display:"flex", gap:8, marginTop:3, alignItems:"center" }}>
+                    <span style={{ fontSize:10, padding:"2px 7px", borderRadius:20, background:S.surface, color:S.textSecondary }}>{areaLabel(h.area)}</span>
+                    <span style={{ fontSize:11, color:S.textHint }}>{(h.streak||0)>0?`${h.streak} day streak`:"Start today"}</span>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        );
-      })}
+          );
+        })}
+      </>)}
 
-      {/* Tasks */}
-      <div style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:S.textHint, textTransform:"uppercase", padding:"14px 20px 7px", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
-        <span>Tasks</span>
-        <button onClick={() => setShowTaskForm(v=>!v)} style={{ fontSize:12, color:S.accent, background:"none", border:"none", cursor:"pointer", fontFamily:"inherit", fontWeight:500 }}>
-          {showTaskForm?"✕ Cancel":"+ Add task"}
-        </button>
-      </div>
+      {pane==="tasks" && (<>
+        {label("Tasks", <button onClick={() => setShowTaskForm(v=>!v)} style={{ fontSize:12, color:S.accent, background:"none", border:"none", cursor:"pointer", fontFamily:"inherit", fontWeight:500 }}>{showTaskForm?"Cancel":"+ Add task"}</button>)}
 
-      {showTaskForm && (
-        <div style={{ background:S.card, border:`0.5px solid ${S.borderMed}`, borderRadius:10, margin:"0 16px 10px", padding:"13px 14px" }}>
-          <input value={taskName} onChange={e=>setTaskName(e.target.value)} placeholder="Task name..." onKeyDown={e=>e.key==="Enter"&&handleAddTask()} autoFocus style={{ width:"100%", background:S.surface, border:`0.5px solid ${S.borderMed}`, borderRadius:8, padding:"10px 11px", fontSize:13, fontFamily:"inherit", color:S.textPrimary, marginBottom:8 }}/>
-          <select value={taskArea} onChange={e=>setTaskArea(e.target.value)} style={{ width:"100%", background:S.surface, border:`0.5px solid ${S.borderMed}`, borderRadius:8, padding:"9px 10px", fontSize:12, fontFamily:"inherit", color:S.textPrimary, marginBottom:8 }}>
-            {AREAS.map(a=><option key={a.id} value={a.id}>{a.label}</option>)}
-          </select>
-          <div style={{ fontSize:11, color:S.textHint, marginBottom:6 }}>Due</div>
-          <div style={{ display:"flex", gap:6, marginBottom:10, flexWrap:"wrap" }}>
-            {[["today","Today"],["this week","This week"],["end of month","This month"],["date","Pick date"]].map(([val,lbl])=>(
-              <div key={val} onClick={()=>setTaskDue(val)} style={{ padding:"5px 11px", borderRadius:20, fontSize:12, border:`1px solid ${taskDue===val?S.blue:S.borderMed}`, color:taskDue===val?S.blue:S.textSecondary, background:taskDue===val?S.blueBg:S.surface, cursor:"pointer", userSelect:"none", transition:"all 0.15s" }}>{lbl}</div>
-            ))}
-          </div>
-          {taskDue==="date" && <input type="date" value={taskDate} onChange={e=>setTaskDate(e.target.value)} style={{ width:"100%", background:S.surface, border:`0.5px solid ${S.borderMed}`, borderRadius:8, padding:"9px 11px", fontSize:13, fontFamily:"inherit", color:S.textPrimary, marginBottom:10 }}/>}
-          <div style={{ display:"flex", gap:8 }}>
-            <button onClick={()=>{setShowTaskForm(false);setTaskName("");}} style={{ padding:"10px 14px", background:"none", border:`0.5px solid ${S.borderMed}`, borderRadius:8, fontSize:13, color:S.textSecondary, cursor:"pointer", fontFamily:"inherit" }}>Cancel</button>
-            <button onClick={handleAddTask} style={{ flex:1, padding:10, background:S.blue, color:S.blueBg, border:"none", borderRadius:8, fontSize:13, fontWeight:500, cursor:"pointer", fontFamily:"inherit" }}>Add task</button>
-          </div>
-        </div>
-      )}
-
-      {activeTasks.length===0 && !showTaskForm && (
-        <div style={{ margin:"0 16px 8px", background:S.surface, borderRadius:10, padding:"12px 14px", borderLeft:`3px solid ${S.blue}` }}>
-          <div style={{ fontSize:13, color:S.textSecondary }}>No tasks for today. What's one thing you could do to move closer to your goals?</div>
-          <button onClick={()=>setShowTaskForm(true)} style={{ marginTop:8, fontSize:12, color:S.blue, background:"none", border:"none", cursor:"pointer", fontFamily:"inherit", fontWeight:500, padding:0 }}>+ Add a task →</button>
-        </div>
-      )}
-
-      {activeTasks.map(t => {
-        const color = areaColor(t.area);
-        return (
-          <div key={t.id} style={{ background:S.card, border:`0.5px solid ${S.border}`, borderLeft:`3px solid ${color}`, borderRadius:10, margin:"0 16px 7px" }}>
-            <div style={{ display:"flex", alignItems:"flex-start", gap:11, padding:"11px 13px" }}>
-              <div onClick={()=>handleCompleteTask(t.id)} style={{ width:18, height:18, borderRadius:4, border:`1.5px solid ${S.borderMed}`, background:"transparent", display:"flex", alignItems:"center", justifyContent:"center", cursor:"pointer", flexShrink:0, marginTop:2 }}/>
-              <div style={{ flex:1 }}>
-                <div style={{ fontSize:14, color:S.textPrimary }}>{t.name}</div>
-                <div style={{ fontSize:11, color:S.textHint, marginTop:3 }}>📅 {t.due} · <span style={{ fontSize:10, padding:"1px 6px", borderRadius:20, background:S.surface, color:S.textSecondary }}>{areaLabel(t.area)}</span></div>
-              </div>
-              <button onClick={()=>handleDeleteTask(t.id)} style={{ background:"none", border:"none", cursor:"pointer", color:S.textHint, fontSize:14 }}>🗑</button>
+        {showTaskForm && (
+          <div style={{ background:S.card, border:`0.5px solid ${S.borderMed}`, borderRadius:10, margin:"0 16px 10px", padding:"13px 14px" }}>
+            <input value={taskName} onChange={e=>setTaskName(e.target.value)} placeholder="Task name..." onKeyDown={e=>e.key==="Enter"&&handleAddTask()} autoFocus style={{ width:"100%", background:S.surface, border:`0.5px solid ${S.borderMed}`, borderRadius:8, padding:"10px 11px", fontSize:14, fontFamily:"inherit", color:S.textPrimary, marginBottom:8 }}/>
+            <select value={taskArea} onChange={e=>setTaskArea(e.target.value)} style={{ width:"100%", background:S.surface, border:`0.5px solid ${S.borderMed}`, borderRadius:8, padding:"9px 10px", fontSize:12, fontFamily:"inherit", color:S.textPrimary, marginBottom:8 }}>
+              {AREAS.map(a=><option key={a.id} value={a.id}>{a.label}</option>)}
+            </select>
+            <div style={{ fontSize:11, color:S.textHint, marginBottom:6 }}>Due</div>
+            <div style={{ display:"flex", gap:6, marginBottom:10, flexWrap:"wrap" }}>
+              {[["today","Today"],["tomorrow","Tomorrow"],["week","End of week"],["date","Pick date"]].map(([val,lbl])=>(
+                <div key={val} onClick={()=>setTaskDue(val)} style={{ padding:"5px 11px", borderRadius:20, fontSize:12, border:`1px solid ${taskDue===val?S.blue:S.borderMed}`, color:taskDue===val?S.blue:S.textSecondary, background:taskDue===val?S.blueBg:S.surface, cursor:"pointer", userSelect:"none" }}>{lbl}</div>
+              ))}
             </div>
+            {taskDue==="date" && <input type="date" min={todayStr} value={taskDate} onChange={e=>setTaskDate(e.target.value)} style={{ width:"100%", background:S.surface, border:`0.5px solid ${S.borderMed}`, borderRadius:8, padding:"9px 11px", fontSize:13, fontFamily:"inherit", color:S.textPrimary, marginBottom:10 }}/>}
+            <button onClick={handleAddTask} style={{ width:"100%", padding:10, background:S.blue, color:S.blueBg, border:"none", borderRadius:8, fontSize:13, fontWeight:500, cursor:"pointer", fontFamily:"inherit" }}>Add task</button>
           </div>
-        );
-      })}
+        )}
 
-      {completedToday.length > 0 && (
-        <>
-          <div style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:S.textHint, textTransform:"uppercase", padding:"10px 20px 7px" }}>Completed today</div>
+        {openNow===0 && !showTaskForm && (
+          <div style={{ margin:"0 16px 8px", background:S.surface, borderRadius:10, padding:"12px 14px", borderLeft:`3px solid ${S.blue}` }}>
+            <div style={{ fontSize:13, color:S.textSecondary }}>Nothing due. What's one thing that would move you closer to a goal?</div>
+          </div>
+        )}
+
+        {overdue.length>0 && (<>{label("Overdue")}{overdue.map(t=>taskRow(t,"overdue"))}</>)}
+        {dueToday.length>0 && (<>{overdue.length>0 && label("Due today")}{dueToday.map(t=>taskRow(t,"today"))}</>)}
+
+        {upcoming.length>0 && (<>
+          {label(`Upcoming (${upcoming.length})`, <button onClick={()=>setShowUpcoming(v=>!v)} style={{ fontSize:12, color:S.textSecondary, background:"none", border:"none", cursor:"pointer", fontFamily:"inherit" }}>{showUpcoming?"Hide":"Show"}</button>)}
+          {showUpcoming && upcoming.map(t=>taskRow(t,"upcoming"))}
+        </>)}
+
+        {completedToday.length > 0 && (<>
+          {label("Completed today")}
           {completedToday.map(t => (
             <div key={t.id} style={{ background:S.card, border:`0.5px solid ${S.border}`, borderRadius:10, margin:"0 16px 7px", opacity:0.6 }}>
               <div style={{ display:"flex", alignItems:"center", gap:11, padding:"10px 13px" }}>
-                <div onClick={()=>handleUncompleteTask(t.id)} style={{ width:18, height:18, borderRadius:4, background:S.blue, border:`1.5px solid ${S.blue}`, display:"flex", alignItems:"center", justifyContent:"center", cursor:"pointer", flexShrink:0 }}>
-                  <span style={{ color:"white", fontSize:10 }}>✓</span>
+                <div onClick={()=>handleUncompleteTask(t.id)} style={{ width:20, height:20, borderRadius:5, background:S.blue, border:`1.5px solid ${S.blue}`, display:"flex", alignItems:"center", justifyContent:"center", cursor:"pointer", flexShrink:0 }}>
+                  <span style={{ color:"white", fontSize:11 }}>✓</span>
                 </div>
                 <div style={{ flex:1, fontSize:13, color:S.textHint, textDecoration:"line-through" }}>{t.name}</div>
               </div>
             </div>
           ))}
-        </>
-      )}
-      <div style={{ height:16 }}/>
+        </>)}
+      </>)}
+      <div style={{ height:20 }}/>
     </div>
   );
 }

@@ -1,466 +1,284 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
-  getHabits, getHabitLog, getTaskLog, getNotes, getGoals, getTasks,
-  getCompletionForDay, getBestWorstHabitInRange, getBestWorstDayInRange,
-  formatDate, getDaysInRange, subtractDays, today, getOnboardedAt, calcGoalProgress
+  getDayStats, getWeekStats, getNotesForDay, getFirstActiveDate,
+  getDaysInRange, addDays, parseDate, formatDate, today
 } from "../store";
 import NorthstarLogo from "../NorthstarLogo";
 
-const AREA_COLORS      = { health:"#3B6D11", career:"#185FA5", hobbies:"#854F0B", relationships:"#8B1A1A", family:"#0D6B5E", lifestyle:"#4B2E8A" };
-const AREA_COLORS_DARK = { health:"#97C459", career:"#7AAEDF", hobbies:"#EF9F27", relationships:"#E57373", family:"#4DB6AC", lifestyle:"#B39DDB" };
-const AREA_LABELS      = { health:"Health & Fitness", career:"Career & Finance", hobbies:"Hobbies & Growth", relationships:"Relationships", family:"Family & Friends", lifestyle:"Lifestyle" };
-const AREA_ICONS       = { health:"🏃", career:"💼", hobbies:"🎯", relationships:"❤️", family:"👥", lifestyle:"🏡" };
+const SCALES = [["all","All time"],["year","Year"],["month","Month"],["week","Week"]];
+const W = 340, H = 210, PAD = { t: 14, r: 14, b: 26, l: 30 };
+const GW = W - PAD.l - PAD.r, GH = H - PAD.t - PAD.b;
 
-function pctColor(pct, dark) {
-  if (dark) return pct>=75?"#97C459":pct>=40?"#EF9F27":"#E57373";
-  return pct>=75?"#3B6D11":pct>=40?"#854F0B":"#C0392B";
+const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function short(d) { const x = parseDate(d); return `${MONTHS[x.getMonth()]} ${x.getDate()}`; }
+
+// start/end of the period shown for a scale, around an anchor date
+function periodRange(scale, anchor, first, todayStr) {
+  const a = parseDate(anchor);
+  if (scale === "all") return { start: first, end: todayStr };
+  if (scale === "year") return { start: `${a.getFullYear()}-01-01`, end: `${a.getFullYear()}-12-31` };
+  if (scale === "month") return { start: formatDate(new Date(a.getFullYear(), a.getMonth(), 1)), end: formatDate(new Date(a.getFullYear(), a.getMonth() + 1, 0)) };
+  const start = addDays(anchor, -a.getDay());
+  return { start, end: addDays(start, 6) };
+}
+function periodLabel(scale, r) {
+  if (scale === "all") return "All time";
+  if (scale === "year") return r.start.slice(0, 4);
+  if (scale === "month") return parseDate(r.start).toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  return `${short(r.start)} – ${short(r.end)}`;
+}
+function shiftAnchor(scale, anchor, dir) {
+  const a = parseDate(anchor);
+  if (scale === "week") return addDays(anchor, 7 * dir);
+  if (scale === "month") return formatDate(new Date(a.getFullYear(), a.getMonth() + dir, 1));
+  if (scale === "year") return formatDate(new Date(a.getFullYear() + dir, 0, 1));
+  return anchor;
 }
 
-function RingChart({ pct, color, size=52, strokeWidth=5 }) {
-  const r=size/2-strokeWidth, cx=size/2, cy=size/2;
-  const circ=2*Math.PI*r, dash=(pct/100)*circ;
-  return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-      <circle cx={cx} cy={cy} r={r} fill="none" stroke="rgba(128,128,128,0.15)" strokeWidth={strokeWidth}/>
-      <circle cx={cx} cy={cy} r={r} fill="none" stroke={color} strokeWidth={strokeWidth}
-        strokeDasharray={`${dash} ${circ}`} strokeLinecap="round"
-        transform={`rotate(-90 ${cx} ${cy})`}/>
-      <text x={cx} y={cy} textAnchor="middle" dominantBaseline="central"
-        fontSize={size<44?9:size<56?11:12} fontWeight="500" fill={color}>{pct}%</text>
-    </svg>
-  );
-}
-
-function LineGraph({ pcts, accentColor }) {
-  const W=320,H=110,PAD={t:10,r:10,b:24,l:28};
-  const gW=W-PAD.l-PAD.r, gH=H-PAD.t-PAD.b, n=pcts.length;
-  if(n<2) return <div style={{height:60,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,color:"#888"}}>Check off habits to see your trend</div>;
-  const px=i=>PAD.l+(i/Math.max(n-1,1))*gW;
-  const py=v=>PAD.t+gH-(v/100)*gH;
-  const gc="rgba(128,128,128,0.1)",tc="rgba(128,128,128,0.5)";
-  let grid="",xl="";
-  [0,25,50,75,100].forEach(v=>{const y=py(v);grid+=`<line x1="${PAD.l}" y1="${y}" x2="${W-PAD.r}" y2="${y}" stroke="${gc}" stroke-width="0.5"/><text x="${PAD.l-4}" y="${y}" font-size="8" fill="${tc}" text-anchor="end" dominant-baseline="central">${v}</text>`;});
-  const step=n<=7?1:Math.ceil(n/6);
-  for(let i=0;i<n;i+=step) xl+=`<text x="${px(i)}" y="${H-6}" font-size="8" fill="${tc}" text-anchor="middle">${i+1}</text>`;
-  const area=`M${px(0)},${py(pcts[0])} `+pcts.map((v,i)=>`L${px(i)},${py(v)}`).join(" ")+` L${px(n-1)},${py(0)} L${px(0)},${py(0)} Z`;
-  const line=`M${px(0)},${py(pcts[0])} `+pcts.map((v,i)=>`L${px(i)},${py(v)}`).join(" ");
-  const dots=pcts.map((v,i)=>`<circle cx="${px(i)}" cy="${py(v)}" r="2.5" fill="${accentColor}"/>`).join("");
-  return <div dangerouslySetInnerHTML={{__html:`<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto"><defs><linearGradient id="lg6" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${accentColor}" stop-opacity="0.25"/><stop offset="100%" stop-color="${accentColor}" stop-opacity="0.02"/></linearGradient></defs>${grid}<path d="${area}" fill="url(#lg6)"/><path d="${line}" fill="none" stroke="${accentColor}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>${dots}${xl}</svg>`}}/>;
-}
-
-// ── History ───────────────────────────────────────────────────────────────────
-function HistoryScreen({ theme, onBack }) {
-  const [tab, setTab]       = useState("daily");
-  const [selected, setSelected] = useState(null);
-  const S = theme;
-  const todayStr    = today();
-  const onboardedAt = getOnboardedAt() || todayStr;
-  const habits   = getHabits();
-  const habitLog = getHabitLog();
-  const taskLog  = getTaskLog();
-  const notes    = getNotes();
-
-  function hColor(h) { return S.isDark?(AREA_COLORS_DARK[h.area]||"#97C459"):(AREA_COLORS[h.area]||"#3B6D11"); }
-  function dayPctColor(pct) { return pctColor(pct, S.isDark); }
-
-  function dayBoxBg(pct, isSel, isFuture, isPreBoard) {
-    if(isSel) return S.accent;
-    if(isFuture||isPreBoard) return "transparent";
-    if(pct>=75) return S.isDark?"rgba(151,196,89,0.12)":"rgba(59,109,17,0.08)";
-    if(pct>=40) return S.isDark?"rgba(239,159,39,0.12)":"rgba(133,79,11,0.08)";
-    if(pct>0)   return S.isDark?"rgba(229,115,115,0.12)":"rgba(192,57,43,0.08)";
-    return S.card;
-  }
-
-  function getLast30Days() { return Array.from({length:30},(_,i)=>{const d=new Date();d.setDate(d.getDate()-(29-i));return formatDate(d);}); }
-  function getLast8Weeks() {
-    return Array.from({length:8},(_,w)=>{
-      const end=new Date();end.setDate(end.getDate()-w*7);
-      const start=new Date(end);start.setDate(start.getDate()-6);
-      const s=formatDate(start),e=formatDate(end);
-      return {startStr:s,endStr:e,days:getDaysInRange(s,e),label:`${start.getDate()} ${start.toLocaleString("default",{month:"short"})}`};
-    }).reverse();
-  }
-  function getLast6Months() {
-    return Array.from({length:6},(_,m)=>{
-      const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-(5-m));
-      const y=d.getFullYear(),mo=d.getMonth();
-      const s=`${y}-${String(mo+1).padStart(2,"0")}-01`;
-      const e=formatDate(new Date(y,mo+1,0));
-      return {startStr:s,endStr:e,days:getDaysInRange(s,e),label:d.toLocaleString("default",{month:"short",year:"numeric"})};
-    });
-  }
-  function getDayStats(dateStr) {
-    const dl=habitLog[dateStr]||{};
-    const done=habits.filter(h=>dl[h.id]).length;
-    const pct=habits.length>0?Math.round((done/habits.length)*100):0;
-    return {pct,done,total:habits.length,tasksCompleted:taskLog[dateStr]||[],dayNotes:notes.filter(n=>n.date===dateStr),habitDetails:habits.map(h=>({...h,done:!!dl[h.id],color:hColor(h)}))};
-  }
-  function getRangeStats(days) {
-    const valid=days.filter(d=>d>=onboardedAt&&d<=todayStr);
-    if(!valid.length||!habits.length) return {pct:0,best:null,worst:null,bestDay:null,worstDay:null};
-    const {best,worst}=getBestWorstHabitInRange(valid[0],valid[valid.length-1]);
-    const {best:bestDay,worst:worstDay}=getBestWorstDayInRange(valid[0],valid[valid.length-1]);
-    const pcts=valid.map(d=>getCompletionForDay(d));
-    return {pct:Math.round(pcts.reduce((a,b)=>a+b,0)/pcts.length),best,worst,bestDay,worstDay};
-  }
-
-  const SL = label => <div style={{fontSize:11,fontWeight:500,letterSpacing:"0.1em",color:S.textHint,textTransform:"uppercase",padding:"14px 16px 8px"}}>{label}</div>;
-
-  const DailyTab = () => {
-    const days30=getLast30Days();
-    return (<div>
-      {SL("Last 30 days — tap a day")}
-      <div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:4,padding:"0 16px"}}>
-        {["M","T","W","T","F","S","S"].map((d,i)=><div key={i} style={{textAlign:"center",fontSize:10,color:S.textHint,paddingBottom:4}}>{d}</div>)}
-        {Array.from({length:3}).map((_,i)=><div key={"o"+i}/>)}
-        {days30.map(ds=>{
-          const isFuture=ds>todayStr, isPreBoard=ds<onboardedAt;
-          const pct=(!isFuture&&!isPreBoard)?getCompletionForDay(ds):0;
-          const isSel=selected===ds;
-          const col=dayPctColor(pct);
-          const bg=dayBoxBg(pct,isSel,isFuture,isPreBoard);
-          return (
-            <div key={ds} onClick={()=>!isFuture&&!isPreBoard&&setSelected(isSel?null:ds)}
-              style={{aspectRatio:"1",borderRadius:6,display:"flex",alignItems:"center",justifyContent:"center",flexDirection:"column",gap:2,cursor:(isFuture||isPreBoard)?"default":"pointer",background:bg,border:`0.5px solid ${isSel?S.accent:S.border}`,opacity:isFuture?0.2:isPreBoard?0.3:1,transition:"background 0.15s"}}>
-              <span style={{fontSize:10,fontWeight:500,color:isSel?S.accentBg:S.textPrimary}}>{new Date(ds+"T12:00").getDate()}</span>
-              {!isFuture&&!isPreBoard&&habits.length>0&&<RingChart pct={pct} color={isSel?S.accentBg:col} size={16} strokeWidth={2.5}/>}
-            </div>
-          );
-        })}
-      </div>
-      {selected&&(()=>{
-        const {pct,done,total,tasksCompleted,dayNotes,habitDetails}=getDayStats(selected);
-        const label=new Date(selected+"T12:00").toLocaleDateString("default",{weekday:"long",month:"long",day:"numeric"});
-        return (
-          <div style={{margin:"14px 16px 0",background:S.card,border:`0.5px solid ${S.border}`,borderRadius:12,padding:16}}>
-            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:12}}>
-              <div><div style={{fontSize:15,fontWeight:500,color:S.textPrimary}}>{label}</div><div style={{fontSize:12,color:S.textSecondary,marginTop:2}}>{done} of {total} · {pct}%</div></div>
-              <RingChart pct={pct} color={dayPctColor(pct)} size={58}/>
-            </div>
-            <div style={{fontSize:11,fontWeight:500,textTransform:"uppercase",letterSpacing:"0.08em",color:S.textHint,marginBottom:8}}>Habits</div>
-            {habitDetails.map(h=>(
-              <div key={h.id} style={{display:"flex",alignItems:"center",gap:8,marginBottom:6}}>
-                <div style={{width:8,height:8,borderRadius:"50%",background:h.done?h.color:S.missDot,border:h.done?"none":`1px solid ${S.missBorder}`,flexShrink:0}}/>
-                <span style={{fontSize:13,color:h.done?S.textPrimary:S.textHint,textDecoration:h.done?"none":"line-through"}}>{h.name}</span>
-              </div>
-            ))}
-            {tasksCompleted.length>0&&<><div style={{fontSize:11,fontWeight:500,textTransform:"uppercase",letterSpacing:"0.08em",color:S.textHint,margin:"10px 0 8px"}}>Tasks completed</div>{tasksCompleted.map((t,i)=><div key={i} style={{display:"flex",alignItems:"center",gap:8,marginBottom:5}}><span style={{fontSize:12,color:S.accent}}>✓</span><span style={{fontSize:13,color:S.textPrimary}}>{t.name}</span></div>)}</>}
-            {dayNotes.length>0&&<><div style={{fontSize:11,fontWeight:500,textTransform:"uppercase",letterSpacing:"0.08em",color:S.textHint,margin:"10px 0 8px"}}>Notes</div>{dayNotes.map(n=><div key={n.id} style={{fontSize:13,color:S.textSecondary,fontStyle:"italic",padding:"8px 10px",background:S.surface,borderRadius:6,marginBottom:5,lineHeight:1.5}}>{n.text}</div>)}</>}
-          </div>
-        );
-      })()}
-    </div>);
-  };
-
-  const WeeklyTab = () => {
-    const weeks=getLast8Weeks();
-    return (<div>
-      {SL("Last 8 weeks — tap a week")}
-      <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:8,padding:"0 16px"}}>
-        {weeks.map(w=>{
-          const {pct}=getRangeStats(w.days),isSel=selected===w.startStr,col=dayPctColor(pct);
-          return <div key={w.startStr} onClick={()=>setSelected(isSel?null:w.startStr)} style={{background:isSel?S.accent:S.card,border:`0.5px solid ${isSel?S.accent:S.border}`,borderRadius:10,padding:"10px 0",display:"flex",flexDirection:"column",alignItems:"center",cursor:"pointer",gap:6}}>
-            <RingChart pct={pct} color={isSel?S.accentBg:col} size={52}/>
-            <span style={{fontSize:10,color:isSel?S.accentBg:S.textSecondary}}>{w.label}</span>
-          </div>;
-        })}
-      </div>
-      {selected&&(()=>{
-        const week=weeks.find(w=>w.startStr===selected);if(!week) return null;
-        const {pct,best,worst,bestDay,worstDay}=getRangeStats(week.days);
-        const s=new Date(week.startStr+"T12:00"),e=new Date(week.endStr+"T12:00");
-        const lbl=`${s.toLocaleDateString("default",{month:"short",day:"numeric"})} – ${e.toLocaleDateString("default",{month:"short",day:"numeric"})}`;
-        return <div style={{margin:"14px 16px 0",background:S.card,border:`0.5px solid ${S.border}`,borderRadius:12,padding:16}}>
-          <div style={{fontSize:15,fontWeight:500,color:S.textPrimary,marginBottom:4}}>{lbl}</div>
-          <div style={{fontSize:12,color:S.textSecondary,marginBottom:14}}>{pct}% average</div>
-          <div style={{display:"flex",gap:6,marginBottom:14,justifyContent:"space-between"}}>
-            {week.days.map(d=>{const isV=d>=onboardedAt&&d<=todayStr,dp=isV?getCompletionForDay(d):0,dl=new Date(d+"T12:00").toLocaleDateString("default",{weekday:"short"});return <div key={d} style={{display:"flex",flexDirection:"column",alignItems:"center",gap:3,opacity:isV?1:0.3}}><RingChart pct={dp} color={dayPctColor(dp)} size={38}/><span style={{fontSize:9,color:S.textHint}}>{dl}</span></div>;})}
-          </div>
-          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
-            {[{label:"🏆 Best habit",val:best?`${best.habit.name} (${best.pct}%)`:"-"},{label:"📉 Worst habit",val:worst?`${worst.habit.name} (${worst.pct}%)`:"-"},{label:"⭐ Best day",val:bestDay?`${new Date(bestDay.date+"T12:00").toLocaleDateString("default",{weekday:"short"})} (${bestDay.pct}%)`:"-"},{label:"😓 Worst day",val:worstDay?`${new Date(worstDay.date+"T12:00").toLocaleDateString("default",{weekday:"short"})} (${worstDay.pct}%)`:"-"}].map(s=><div key={s.label} style={{background:S.surface,borderRadius:8,padding:"10px 11px"}}><div style={{fontSize:11,color:S.textHint,marginBottom:3}}>{s.label}</div><div style={{fontSize:12,fontWeight:500,color:S.textPrimary,lineHeight:1.3}}>{s.val}</div></div>)}
-          </div>
-        </div>;
-      })()}
-    </div>);
-  };
-
-  const MonthlyTab = () => {
-    const months=getLast6Months();
-    return (<div>
-      {SL("Last 6 months — tap a month")}
-      <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8,padding:"0 16px"}}>
-        {months.map(m=>{
-          const {pct}=getRangeStats(m.days),isSel=selected===m.startStr,col=dayPctColor(pct);
-          return <div key={m.startStr} onClick={()=>setSelected(isSel?null:m.startStr)} style={{background:isSel?S.accent:S.card,border:`0.5px solid ${isSel?S.accent:S.border}`,borderRadius:10,padding:"12px 0",display:"flex",flexDirection:"column",alignItems:"center",cursor:"pointer",gap:8}}>
-            <RingChart pct={pct} color={isSel?S.accentBg:col} size={56}/>
-            <span style={{fontSize:11,color:isSel?S.accentBg:S.textSecondary}}>{m.label}</span>
-          </div>;
-        })}
-      </div>
-      {selected&&(()=>{
-        const month=months.find(m=>m.startStr===selected);if(!month) return null;
-        const {pct,best,worst,bestDay,worstDay}=getRangeStats(month.days);
-        const weeks=[];for(let i=0;i<month.days.length;i+=7)weeks.push(month.days.slice(i,i+7));
-        return <div style={{margin:"14px 16px 0",background:S.card,border:`0.5px solid ${S.border}`,borderRadius:12,padding:16}}>
-          <div style={{fontSize:15,fontWeight:500,color:S.textPrimary,marginBottom:4}}>{month.label}</div>
-          <div style={{fontSize:12,color:S.textSecondary,marginBottom:14}}>{pct}% average</div>
-          <div style={{display:"flex",gap:10,marginBottom:14,flexWrap:"wrap"}}>
-            {weeks.map((wDays,i)=>{const v=wDays.filter(d=>d>=onboardedAt&&d<=todayStr),wp=v.map(d=>getCompletionForDay(d)),wa=wp.length>0?Math.round(wp.reduce((a,b)=>a+b,0)/wp.length):0;return <div key={i} style={{display:"flex",flexDirection:"column",alignItems:"center",gap:4,opacity:v.length>0?1:0.3}}><RingChart pct={wa} color={dayPctColor(wa)} size={52}/><span style={{fontSize:10,color:S.textHint}}>Wk {i+1}</span></div>;})}
-          </div>
-          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
-            {[{label:"🏆 Best habit",val:best?`${best.habit.name} (${best.pct}%)`:"-"},{label:"📉 Worst habit",val:worst?`${worst.habit.name} (${worst.pct}%)`:"-"},{label:"⭐ Best day",val:bestDay?`${new Date(bestDay.date+"T12:00").toLocaleDateString("default",{month:"short",day:"numeric"})} (${bestDay.pct}%)`:"-"},{label:"😓 Worst day",val:worstDay?`${new Date(worstDay.date+"T12:00").toLocaleDateString("default",{month:"short",day:"numeric"})} (${worstDay.pct}%)`:"-"}].map(s=><div key={s.label} style={{background:S.surface,borderRadius:8,padding:"10px 11px"}}><div style={{fontSize:11,color:S.textHint,marginBottom:3}}>{s.label}</div><div style={{fontSize:12,fontWeight:500,color:S.textPrimary,lineHeight:1.3}}>{s.val}</div></div>)}
-          </div>
-        </div>;
-      })()}
-    </div>);
-  };
-
-  return (
-    <div style={{background:S.bg,minHeight:"100vh",paddingBottom:40}}>
-      <div style={{background:S.card,borderBottom:`0.5px solid ${S.border}`,padding:"14px 20px 12px"}}>
-        <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:4}}>
-          <button onClick={onBack} style={{background:"none",border:"none",fontSize:22,cursor:"pointer",color:S.textPrimary,padding:0,lineHeight:1}}>←</button>
-          <h1 style={{fontSize:22,fontWeight:500,color:S.textPrimary}}>History</h1>
-        </div>
-        <p style={{fontSize:13,color:S.textSecondary,marginLeft:34}}>Tap any period to see your stats</p>
-      </div>
-      <div style={{display:"flex",background:S.card,borderBottom:`0.5px solid ${S.border}`}}>
-        {[["daily","Daily"],["weekly","Weekly"],["monthly","Monthly"]].map(([id,lbl])=>(
-          <div key={id} onClick={()=>{setTab(id);setSelected(null);}} style={{flex:1,padding:"10px 0",textAlign:"center",fontSize:13,fontWeight:500,color:tab===id?S.accent:S.textHint,borderBottom:`2px solid ${tab===id?S.accent:"transparent"}`,cursor:"pointer",userSelect:"none"}}>{lbl}</div>
-        ))}
-      </div>
-      {tab==="daily"&&<DailyTab/>}
-      {tab==="weekly"&&<WeeklyTab/>}
-      {tab==="monthly"&&<MonthlyTab/>}
-      <div style={{height:24}}/>
-    </div>
-  );
-}
-
-// ── Main Progress screen ──────────────────────────────────────────────────────
 export default function ProgressScreen({ theme }) {
-  const [tab, setTab]           = useState("week");
-  const [habits, setHabits]     = useState([]);
-  const [habitLog, setHabitLog] = useState({});
-  const [tasks, setTasks]       = useState([]);
-  const [goals, setGoals]       = useState({});
-  const [showHistory, setShowHistory]     = useState(false);
-  const [tooltipVisible, setTooltipVisible] = useState(false);
-  const [expandedHabit, setExpandedHabit]   = useState(null);
   const S = theme;
-
-  const reload = useCallback(() => {
-    setHabits(getHabits());
-    setHabitLog(getHabitLog());
-    setTasks(getTasks());
-    setGoals(getGoals());
-  }, []);
+  const todayStr = today();
+  const [tick, setTick] = useState(0);
+  const [scale, setScale] = useState("all");
+  const [anchor, setAnchor] = useState(todayStr);
+  const [selected, setSelected] = useState(null); // null = today
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState(0); // 0..1 position of the visible window start (fraction of the free space)
+  const gesture = useRef(null);
+  const svgRef = useRef(null);
 
   useEffect(() => {
-    reload();
-    window.addEventListener("focus", reload);
-    return () => window.removeEventListener("focus", reload);
-  }, [reload, tab]);
+    const bump = () => setTick(t => t + 1);
+    window.addEventListener("focus", bump);
+    document.addEventListener("visibilitychange", bump);
+    return () => { window.removeEventListener("focus", bump); document.removeEventListener("visibilitychange", bump); };
+  }, []);
 
-  if(showHistory) return <HistoryScreen theme={theme} onBack={()=>{setShowHistory(false);reload();}}/>;
+  const first = useMemo(() => getFirstActiveDate(), [tick]);
+  const range = periodRange(scale, anchor, first, todayStr);
+  const days = useMemo(() => getDaysInRange(range.start, range.end), [range.start, range.end]);
+  const n = days.length;
 
-  function hColor(h)   { return S.isDark?(AREA_COLORS_DARK[h.area]||"#97C459"):(AREA_COLORS[h.area]||"#3B6D11"); }
-  function aFill(area) { return S.isDark?(AREA_COLORS_DARK[area]||"#97C459"):(AREA_COLORS[area]||"#3B6D11"); }
-
-  const todayStr    = today();
-  const onboardedAt = getOnboardedAt() || subtractDays(30);
-  const rangeStart  = tab==="week" ? subtractDays(6) : subtractDays(29);
-  const rangeDays   = getDaysInRange(rangeStart, todayStr).filter(d=>d>=onboardedAt);
-
-  const totalChecks = habits.length * rangeDays.length;
-  const doneChecks  = habits.reduce((s,h)=>s+rangeDays.filter(d=>habitLog[d]&&habitLog[d][h.id]).length, 0);
-  const habitRate   = totalChecks>0 ? Math.round((doneChecks/totalChecks)*100) : 0;
-
-  let bestStreak=0, bestStreakName="—";
-  habits.forEach(h=>{
-    let s=0;
-    const allDays=Object.keys(habitLog).sort();
-    for(let i=allDays.length-1;i>=0;i--){if(habitLog[allDays[i]]&&habitLog[allDays[i]][h.id])s++;else break;}
-    if(s>bestStreak){bestStreak=s;bestStreakName=h.name;}
-  });
-
-  const dailyPcts = rangeDays.map(d=>{
-    const done=habits.filter(h=>habitLog[d]&&habitLog[d][h.id]).length;
-    return habits.length>0?Math.round((done/habits.length)*100):0;
-  });
-
-  const areaBreakdown = (() => {
-    const areas={};
-    habits.forEach(h=>{
-      if(!areas[h.area]) areas[h.area]={done:0,total:0};
-      rangeDays.forEach(d=>{areas[h.area].total++;if(habitLog[d]&&habitLog[d][h.id])areas[h.area].done++;});
+  // one point per day that has something scheduled (and is within the app's life, up to today)
+  const points = useMemo(() => {
+    const out = [];
+    days.forEach((d, i) => {
+      if (d < first || d > todayStr) return;
+      const s = getDayStats(d);
+      if (s.pct !== null) out.push({ i, date: d, pct: s.pct });
     });
-    return Object.entries(areas).map(([area,d])=>({
-      area, pct:d.total>0?Math.round((d.done/d.total)*100):0, label:AREA_LABELS[area]||area
-    })).sort((a,b)=>b.pct-a.pct);
-  })();
+    return out;
+  }, [days, tick, first, todayStr]);
 
-  // Goal progress — uses proper extrapolation from store
-  const goalProgress = areaBreakdown.map(a=>{
-    const areaGoals = goals[a.area] || {};
-    const has1yr = (areaGoals["1yr"]||[]).length > 0;
-    const goalLabel = has1yr ? "1-year goal" : "4-year vision";
-    const goalText  = has1yr ? (areaGoals["1yr"][0]?.text||"") : "";
-    const pct = calcGoalProgress(a.area, rangeDays);
-    return { ...a, pct, goalLabel, goalText };
-  });
+  // visible window (in day indexes) after zoom/pan
+  const span = Math.max(1, n - 1);
+  const visSpan = span / zoom;
+  const v0 = pan * (span - visSpan);
+  const v1 = v0 + visSpan;
+  const px = i => PAD.l + ((i - v0) / (v1 - v0 || 1)) * GW;
+  const py = v => PAD.t + GH - (v / 100) * GH;
 
-  const accentColor = S.isDark ? "#97C459" : "#3B6D11";
-  const hasData     = habits.length > 0 && rangeDays.length > 0;
-  const periodLabel = tab==="week" ? "this week" : "this month";
+  const selDate = selected || todayStr;
+  const dayStats = useMemo(() => getDayStats(selDate), [selDate, tick]);
+  const weekStats = useMemo(() => getWeekStats(selDate), [selDate, tick]);
+  const dayNotes = useMemo(() => getNotesForDay(selDate), [selDate, tick]);
+  const weekBars = useMemo(() => getDaysInRange(weekStats.start, weekStats.end).map(d => ({ date: d, pct: d > todayStr ? null : getDayStats(d).pct })), [weekStats.start, tick]);
+
+  function resetView() { setZoom(1); setPan(0); }
+  function changeScale(s) { setScale(s); resetView(); setAnchor(selected || todayStr); }
+  const canNext = scale !== "all" && range.end < todayStr;
+  const canPrev = scale !== "all" && range.start > first;
+  function go(dir) { if ((dir > 0 && !canNext) || (dir < 0 && !canPrev)) return; setAnchor(shiftAnchor(scale, anchor, dir)); resetView(); }
+
+  // ── gestures: pinch to zoom, drag to pan when zoomed, swipe to change period when not zoomed, tap to select
+  function dist(t) { return Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY); }
+  function onTouchStart(e) {
+    if (e.touches.length === 2) gesture.current = { type: "pinch", d: dist(e.touches), z: zoom };
+    else gesture.current = { type: "drag", x: e.touches[0].clientX, y: e.touches[0].clientY, pan, moved: false };
+  }
+  function onTouchMove(e) {
+    const g = gesture.current; if (!g) return;
+    if (g.type === "pinch" && e.touches.length === 2) {
+      const z = Math.min(Math.max(1, g.z * (dist(e.touches) / g.d)), Math.max(1, n / 5));
+      setZoom(z); if (z === 1) setPan(0);
+    } else if (g.type === "drag" && e.touches.length === 1) {
+      const dx = e.touches[0].clientX - g.x;
+      if (Math.abs(dx) > 8) g.moved = true;
+      if (zoom > 1 && svgRef.current) {
+        const w = svgRef.current.getBoundingClientRect().width;
+        const free = Math.max(1e-6, span - visSpan);
+        const dDays = -(dx / w) * (W / GW) * visSpan;
+        setPan(Math.min(1, Math.max(0, g.pan + dDays / free)));
+      }
+    }
+  }
+  function onTouchEnd(e) {
+    const g = gesture.current; gesture.current = null;
+    if (!g || g.type !== "drag") return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - g.x, dy = t.clientY - g.y;
+    if (!g.moved && Math.abs(dy) < 10) { selectAt(t.clientX); return; }
+    if (zoom === 1 && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1); // swipe left = later
+  }
+  function onWheel(e) {
+    const z = Math.min(Math.max(1, zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15)), Math.max(1, n / 5));
+    setZoom(z); if (z === 1) setPan(0);
+  }
+  function onClick(e) { if (!("ontouchstart" in window)) selectAt(e.clientX); }
+
+  function selectAt(clientX) {
+    if (!svgRef.current) return;
+    const r = svgRef.current.getBoundingClientRect();
+    const x = ((clientX - r.left) / r.width) * W;
+    const idx = Math.round(v0 + ((x - PAD.l) / GW) * (v1 - v0));
+    const clamped = Math.min(Math.max(idx, 0), n - 1);
+    const d = days[clamped];
+    if (!d || d > todayStr || d < first) return;
+    setSelected(d === todayStr ? null : d);
+  }
+
+  const accent = S.accent, today_c = S.amber;
+  const line = points.map((p, k) => `${k ? "L" : "M"}${px(p.i).toFixed(1)},${py(p.pct).toFixed(1)}`).join(" ");
+  const showDots = (v1 - v0) <= 62;
+  const selIdx = days.indexOf(selDate);
+  const labelEvery = (() => { const vis = v1 - v0; return vis <= 8 ? 1 : vis <= 20 ? 3 : vis <= 45 ? 7 : vis <= 120 ? 30 : 91; })();
+  const xLabels = [];
+  for (let i = Math.ceil(v0); i <= Math.floor(v1); i++) {
+    const d = days[i]; if (!d) continue;
+    const x = parseDate(d);
+    let txt = null;
+    if (scale === "week" || (v1 - v0) <= 8) txt = x.toLocaleDateString("en-US", { weekday: "short" });
+    else if (labelEvery === 3 || labelEvery === 7) { if ((i - Math.ceil(v0)) % labelEvery === 0) txt = `${x.getMonth() + 1}/${x.getDate()}`; }
+    else if (x.getDate() === 1) txt = MONTHS[x.getMonth()];
+    if (txt) xLabels.push({ x: px(i), txt });
+  }
+
+  const dayPct = dayStats.pct, weekPct = weekStats.pct;
+  const selLabel = selDate === todayStr ? "Today" : parseDate(selDate).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
+  const isEmptyApp = points.length === 0;
+
+  const chip = (label, value, sub) => (
+    <div style={{ flex: 1, background: S.surface, borderRadius: 10, padding: "10px 12px" }}>
+      <div style={{ fontSize: 11, color: S.textSecondary }}>{label}</div>
+      <div style={{ fontSize: 22, fontWeight: 500, color: S.textPrimary, marginTop: 2 }}>{value === null ? "–" : `${value}%`}</div>
+      {sub && <div style={{ fontSize: 10, color: S.textHint, marginTop: 1 }}>{sub}</div>}
+    </div>
+  );
+  const row = (done, text, sub) => (
+    <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderBottom: `0.5px solid ${S.border}` }}>
+      <div style={{ width: 18, height: 18, borderRadius: "50%", flexShrink: 0, border: `1.5px solid ${done ? accent : S.borderMed}`, background: done ? accent : "transparent", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        {done && <span style={{ color: S.isDark ? "#1E3A08" : "white", fontSize: 10, fontWeight: 700 }}>✓</span>}
+      </div>
+      <span style={{ fontSize: 13, color: done ? S.textPrimary : S.textSecondary, flex: 1 }}>{text}</span>
+      {sub && <span style={{ fontSize: 10, color: S.textHint }}>{sub}</span>}
+    </div>
+  );
+  const sectionLabel = t => <div style={{ fontSize: 11, fontWeight: 500, letterSpacing: "0.1em", color: S.textHint, textTransform: "uppercase", margin: "16px 0 4px" }}>{t}</div>;
 
   return (
-    <div>
-      <div style={{background:S.card,borderBottom:`0.5px solid ${S.border}`,padding:"14px 20px 12px"}}>
-        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:4}}>
-          <div style={{display:"flex",alignItems:"center",gap:8}}>
-            <NorthstarLogo size={18} isDark={S.isDark}/>
-            <span style={{fontSize:11,fontWeight:500,letterSpacing:"0.12em",color:S.textHint,textTransform:"uppercase"}}>Northstar</span>
-          </div>
-          <button onClick={S.toggleTheme} style={{display:"flex",alignItems:"center",gap:6,background:"transparent",border:`1.5px solid ${S.themeBtnBorder}`,borderRadius:20,padding:"5px 12px",fontSize:12,fontWeight:500,color:S.themeBtnText,cursor:"pointer"}}>
-            {S.isDark?"☀️ Light":"🌙 Dark"}
-          </button>
+    <div style={{ paddingBottom: 24 }}>
+      <div style={{ background: S.card, borderBottom: `0.5px solid ${S.border}`, padding: "14px 20px 14px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+          <NorthstarLogo size={18} isDark={S.isDark} />
+          <span style={{ fontSize: 11, fontWeight: 500, letterSpacing: "0.12em", color: S.textHint, textTransform: "uppercase" }}>Northstar</span>
         </div>
-        <h1 style={{fontSize:22,fontWeight:500,color:S.textPrimary}}>Progress</h1>
-        <p style={{fontSize:13,color:S.textSecondary,marginTop:1}}>Your journey so far</p>
+        <h1 style={{ fontSize: 26, fontWeight: 500, color: S.textPrimary, fontFamily: "'DM Serif Display',serif" }}>Progress</h1>
+        <p style={{ fontSize: 13, color: S.textSecondary, marginTop: 1 }}>Daily completion over time</p>
       </div>
 
-      <div style={{display:"flex",background:S.card,borderBottom:`0.5px solid ${S.border}`}}>
-        {[["week","This week"],["month","This month"]].map(([id,lbl])=>(
-          <div key={id} onClick={()=>{setTab(id);setExpandedHabit(null);}} style={{flex:1,padding:"10px 0",textAlign:"center",fontSize:13,fontWeight:500,color:tab===id?S.accent:S.textHint,borderBottom:`2px solid ${tab===id?S.accent:"transparent"}`,cursor:"pointer",userSelect:"none"}}>{lbl}</div>
-        ))}
-      </div>
-
-      {!hasData && (
-        <div style={{textAlign:"center",padding:"40px 20px"}}>
-          <NorthstarLogo size={40} isDark={S.isDark}/>
-          <div style={{fontSize:14,color:S.textSecondary,marginTop:12}}>Check off habits on the Today screen to see your progress here.</div>
-        </div>
-      )}
-
-      {hasData && (<>
-        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,margin:"14px 16px 0"}}>
-          <div style={{background:S.card,border:`0.5px solid ${S.border}`,borderRadius:12,padding:14}}>
-            <div style={{fontSize:26,fontWeight:500,color:S.textPrimary}}>{habitRate}<span style={{fontSize:13,color:S.textHint}}>%</span></div>
-            <div style={{fontSize:12,color:S.textSecondary,marginTop:4}}>Habit rate {periodLabel}</div>
-            <div style={{fontSize:11,color:S.textHint,marginTop:2}}>{doneChecks} of {totalChecks} completed</div>
-          </div>
-          <div style={{background:S.card,border:`0.5px solid ${S.border}`,borderRadius:12,padding:14}}>
-            <div style={{fontSize:26,fontWeight:500,color:S.textPrimary}}>{bestStreak}<span style={{fontSize:13,color:S.textHint}}>d</span></div>
-            <div style={{fontSize:12,color:S.textSecondary,marginTop:4}}>Best streak</div>
-            <div style={{fontSize:11,color:S.textHint,marginTop:2,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{bestStreakName}</div>
-          </div>
+      <div style={{ padding: "14px 16px 0" }}>
+        {/* scale tabs */}
+        <div style={{ display: "flex", background: S.surface, borderRadius: 10, padding: 3 }}>
+          {SCALES.map(([id, l]) => (
+            <div key={id} onClick={() => changeScale(id)} style={{ flex: 1, textAlign: "center", padding: "7px 0", borderRadius: 8, fontSize: 12.5, fontWeight: 500, cursor: "pointer", background: scale === id ? S.card : "transparent", color: scale === id ? S.textPrimary : S.textSecondary }}>{l}</div>
+          ))}
         </div>
 
-        <div style={{margin:"10px 16px 0"}}>
-          <button onClick={()=>setShowHistory(true)} style={{width:"100%",padding:"11px 14px",background:S.card,border:`0.5px solid ${S.borderMed}`,borderRadius:10,display:"flex",alignItems:"center",justifyContent:"space-between",cursor:"pointer",fontFamily:"inherit"}}>
-            <div style={{display:"flex",alignItems:"center",gap:9}}>
-              <span style={{fontSize:18}}>📅</span>
-              <div style={{textAlign:"left"}}>
-                <div style={{fontSize:13,fontWeight:500,color:S.textPrimary}}>View history</div>
-                <div style={{fontSize:11,color:S.textHint}}>Daily, weekly & monthly breakdown</div>
-              </div>
-            </div>
-            <span style={{fontSize:16,color:S.textHint}}>›</span>
-          </button>
+        {/* period header */}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", margin: "12px 2px 4px" }}>
+          <button onClick={() => go(-1)} disabled={!canPrev} aria-label="Previous period" style={{ background: "none", border: "none", fontSize: 20, color: canPrev ? S.textPrimary : S.textHint, opacity: canPrev ? 1 : 0.3, cursor: canPrev ? "pointer" : "default", padding: "0 8px" }}>‹</button>
+          <div style={{ fontSize: 14, fontWeight: 500, color: S.textPrimary }}>{periodLabel(scale, range)}</div>
+          <button onClick={() => go(1)} disabled={!canNext} aria-label="Next period" style={{ background: "none", border: "none", fontSize: 20, color: canNext ? S.textPrimary : S.textHint, opacity: canNext ? 1 : 0.3, cursor: canNext ? "pointer" : "default", padding: "0 8px" }}>›</button>
         </div>
 
-        <div style={{background:S.card,border:`0.5px solid ${S.border}`,borderRadius:12,margin:"10px 16px 0",padding:14}}>
-          <div style={{fontSize:13,fontWeight:500,color:S.textPrimary,marginBottom:12}}>Daily completion — last {tab==="week"?"7":"30"} days</div>
-          <LineGraph pcts={dailyPcts} accentColor={accentColor}/>
+        {/* graph */}
+        <div style={{ background: S.card, border: `0.5px solid ${S.border}`, borderRadius: 14, padding: "10px 6px 4px", position: "relative", touchAction: zoom > 1 ? "none" : "pan-y" }}
+          onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onWheel={onWheel} onClick={onClick}>
+          <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block", userSelect: "none" }}>
+            <defs><clipPath id="plot"><rect x={PAD.l} y={0} width={GW} height={H} /></clipPath></defs>
+            {[0, 25, 50, 75, 100].map(v => (
+              <g key={v}>
+                <line x1={PAD.l} y1={py(v)} x2={W - PAD.r} y2={py(v)} stroke={S.border} strokeWidth="0.6" />
+                <text x={PAD.l - 5} y={py(v)} fontSize="8.5" fill={S.textHint} textAnchor="end" dominantBaseline="central">{v}</text>
+              </g>
+            ))}
+            <g clipPath="url(#plot)">
+              {selIdx >= 0 && <line x1={px(selIdx)} y1={PAD.t} x2={px(selIdx)} y2={PAD.t + GH} stroke={S.textHint} strokeWidth="1" strokeDasharray="3 3" />}
+              {points.length > 1 && <path d={line} fill="none" stroke={accent} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />}
+              {points.map(p => {
+                const isToday = p.date === todayStr, isSel = p.date === selDate;
+                if (!showDots && !isToday && !isSel) return null;
+                return <circle key={p.date} cx={px(p.i)} cy={py(p.pct)} r={isSel ? 5.5 : 3.6}
+                  fill={isToday ? S.card : accent} stroke={isToday ? today_c : isSel ? S.textPrimary : accent} strokeWidth={isToday ? 2.2 : isSel ? 2 : 0} />;
+              })}
+            </g>
+            {xLabels.map((l, k) => <text key={k} x={l.x} y={H - 8} fontSize="8.5" fill={S.textHint} textAnchor="middle">{l.txt}</text>)}
+          </svg>
+          {isEmptyApp && <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, color: S.textSecondary, padding: 30, textAlign: "center" }}>Check off a habit or task and your line starts here.</div>}
+        </div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11, color: S.textHint, margin: "6px 4px 0" }}>
+          <span style={{ display: "flex", alignItems: "center", gap: 5 }}>
+            <svg width="10" height="10"><circle cx="5" cy="5" r="3.6" fill="none" stroke={today_c} strokeWidth="2" /></svg>today (still in progress)
+          </span>
+          {zoom > 1
+            ? <span onClick={resetView} style={{ color: S.accent, cursor: "pointer" }}>Reset zoom</span>
+            : <span>Pinch to zoom · tap a day{scale !== "all" ? " · swipe for more" : ""}</span>}
         </div>
 
-        <div style={{background:S.card,border:`0.5px solid ${S.border}`,borderRadius:12,margin:"10px 16px 0",padding:14}}>
-          <div style={{fontSize:13,fontWeight:500,color:S.textPrimary,marginBottom:4}}>Habits</div>
-          {habits.map((h,i)=>{
-            const last7=Array.from({length:7},(_,j)=>{const d=new Date();d.setDate(d.getDate()-6+j);const k=formatDate(d);return !!(habitLog[k]&&habitLog[k][h.id]);});
-            let streak=0;
-            const allDays=Object.keys(habitLog).sort();
-            for(let j=allDays.length-1;j>=0;j--){if(habitLog[allDays[j]]&&habitLog[allDays[j]][h.id])streak++;else break;}
-            const color=hColor(h),isExp=expandedHabit===h.id;
-            const slicePct=rangeDays.length>0?Math.round(rangeDays.filter(d=>habitLog[d]&&habitLog[d][h.id]).length/rangeDays.length*100):0;
-            let best=0,cur=0;
-            Object.keys(habitLog).sort().forEach(d=>{if(habitLog[d]&&habitLog[d][h.id]){cur++;best=Math.max(best,cur);}else cur=0;});
+        {/* selected day */}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", margin: "18px 2px 8px" }}>
+          <div style={{ fontSize: 17, fontWeight: 500, color: S.textPrimary, fontFamily: "'DM Serif Display',serif" }}>{selLabel}</div>
+          {selected && <span onClick={() => setSelected(null)} style={{ fontSize: 12, color: S.accent, cursor: "pointer" }}>Back to today</span>}
+        </div>
+        <div style={{ display: "flex", gap: 8 }}>
+          {chip("Day", dayPct, selDate === todayStr ? "so far" : `${dayStats.done} of ${dayStats.total}`)}
+          {chip("Week", weekPct, `${short(weekStats.start)} – ${short(weekStats.end)}`)}
+        </div>
+
+        {/* mini week graph */}
+        <div style={{ display: "flex", gap: 6, alignItems: "flex-end", height: 62, margin: "12px 2px 0" }}>
+          {weekBars.map(b => {
+            const isSel = b.date === selDate;
+            const h = b.pct === null ? 3 : Math.max(3, (b.pct / 100) * 40);
             return (
-              <div key={h.id} style={{borderBottom:i<habits.length-1?`0.5px solid ${S.border}`:"none"}}>
-                <div onClick={()=>setExpandedHabit(isExp?null:h.id)} style={{display:"flex",alignItems:"center",gap:10,padding:"8px 0",cursor:"pointer"}}>
-                  <div style={{width:8,height:8,borderRadius:"50%",background:color,flexShrink:0}}/>
-                  <div style={{flex:1,fontSize:13,color:S.textPrimary,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{h.name}</div>
-                  <div style={{display:"flex",gap:3}}>
-                    {last7.map((d,j)=><div key={j} style={{width:10,height:10,borderRadius:2,background:d?color:S.missDot,border:d?"none":`1px solid ${S.missBorder}`}}/>)}
-                  </div>
-                  <span style={{fontSize:11,color:S.textHint,marginLeft:4,whiteSpace:"nowrap"}}>{streak}d</span>
-                  <span style={{fontSize:13,color:S.textHint,transition:"transform 0.2s",transform:isExp?"rotate(180deg)":"none"}}>⌄</span>
-                </div>
-                {isExp&&(
-                  <div style={{padding:"8px 0 12px 18px"}}>
-                    <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:8,marginBottom:10}}>
-                      {[{n:`${slicePct}%`,l:periodLabel},{n:`${streak}d`,l:"Current streak"},{n:`${best}d`,l:"Best streak"}].map(s=>(
-                        <div key={s.l} style={{background:S.surface,borderRadius:8,padding:"8px 10px",textAlign:"center"}}>
-                          <div style={{fontSize:16,fontWeight:500,color:S.textPrimary}}>{s.n}</div>
-                          <div style={{fontSize:10,color:S.textSecondary,marginTop:2}}>{s.l}</div>
-                        </div>
-                      ))}
-                    </div>
-                    <div style={{fontSize:11,color:S.textSecondary,marginBottom:5}}>Last 30 days</div>
-                    <div style={{display:"flex",gap:3,flexWrap:"wrap"}}>
-                      {Array.from({length:30},(_,j)=>{const d=new Date();d.setDate(d.getDate()-29+j);const k=formatDate(d);const done=!!(habitLog[k]&&habitLog[k][h.id]);return <div key={j} style={{width:14,height:14,borderRadius:3,background:done?color:S.missDot,border:done?"none":`1px solid ${S.missBorder}`}}/>;  })}
-                    </div>
-                  </div>
-                )}
+              <div key={b.date} onClick={() => b.date <= todayStr && b.date >= first && setSelected(b.date === todayStr ? null : b.date)} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 4, cursor: "pointer" }}>
+                <div style={{ width: "100%", height: h, borderRadius: 3, background: b.pct === null ? S.border : b.date === todayStr ? today_c : accent, opacity: b.date > todayStr ? 0.4 : 1, outline: isSel ? `1.5px solid ${S.textPrimary}` : "none", outlineOffset: 1 }} />
+                <span style={{ fontSize: 10, color: isSel ? S.textPrimary : S.textHint }}>{parseDate(b.date).toLocaleDateString("en-US", { weekday: "narrow" })}</span>
               </div>
             );
           })}
         </div>
-
-        {areaBreakdown.length>0&&(
-          <div style={{background:S.card,border:`0.5px solid ${S.border}`,borderRadius:12,margin:"10px 16px 0",padding:14}}>
-            <div style={{fontSize:13,fontWeight:500,color:S.textPrimary,marginBottom:10}}>Habit completion by area</div>
-            {areaBreakdown.map(a=>(
-              <div key={a.area} style={{marginBottom:9}}>
-                <div style={{display:"flex",justifyContent:"space-between",fontSize:12,color:S.textSecondary,marginBottom:4}}><span>{a.label}</span><span>{a.pct}%</span></div>
-                <div style={{height:6,background:S.surface,borderRadius:3}}><div style={{height:6,borderRadius:3,background:aFill(a.area),width:`${a.pct}%`,transition:"width 0.4s"}}/></div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <div style={{background:S.card,border:`0.5px solid ${S.border}`,borderRadius:12,margin:"10px 16px 0",padding:14}}>
-          <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:tooltipVisible?8:12}}>
-            <div style={{fontSize:13,fontWeight:500,color:S.textPrimary}}>Progress toward goals</div>
-            <button onClick={()=>setTooltipVisible(v=>!v)} style={{width:16,height:16,borderRadius:"50%",border:`1px solid ${S.borderMed}`,background:"none",fontSize:10,color:S.textHint,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",fontFamily:"inherit",fontWeight:500}}>?</button>
-          </div>
-          {tooltipVisible&&<div style={{background:S.surface,border:`0.5px solid ${S.borderMed}`,borderRadius:8,padding:"9px 11px",fontSize:12,color:S.textSecondary,lineHeight:1.5,marginBottom:12}}>
-            Progress is estimated by extrapolating your current habit completion rate and completed tasks to a full year, weighted 70% habits / 30% tasks. It updates as you build consistency.
-          </div>}
-          {goalProgress.length===0
-            ? <div style={{fontSize:13,color:S.textHint}}>Set goals on the Goals screen to see progress here.</div>
-            : goalProgress.map(a=>(
-              <div key={a.area} style={{marginBottom:12}}>
-                <div style={{display:"flex",alignItems:"center",gap:10}}>
-                  <div style={{width:30,height:30,borderRadius:7,background:S.surface,display:"flex",alignItems:"center",justifyContent:"center",fontSize:15,flexShrink:0}}>{AREA_ICONS[a.area]||"⭐"}</div>
-                  <div style={{flex:1,minWidth:0}}>
-                    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-                      <div style={{fontSize:12,color:S.textPrimary,fontWeight:500}}>{a.label}</div>
-                      <div style={{fontSize:11,color:S.textHint,flexShrink:0,marginLeft:8}}>{a.pct}%</div>
-                    </div>
-                    <div style={{fontSize:10,color:S.accent,marginTop:1,marginBottom:4}}>→ {a.goalLabel}</div>
-                    {a.goalText&&<div style={{fontSize:11,color:S.textHint,fontStyle:"italic",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",marginBottom:4}}>{a.goalText}</div>}
-                    <div style={{height:4,background:S.surface,borderRadius:2}}><div style={{height:4,borderRadius:2,background:aFill(a.area),width:`${a.pct}%`,transition:"width 0.4s"}}/></div>
-                  </div>
-                </div>
-              </div>
-            ))
-          }
+        <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+          {[["week", "View this week"], ["month", "View this month"]].map(([s, l]) => (
+            <div key={s} onClick={() => { setScale(s); setAnchor(selDate); resetView(); }} style={{ flex: 1, textAlign: "center", padding: "8px 0", borderRadius: 8, fontSize: 12, color: S.textSecondary, border: `0.5px solid ${S.borderMed}`, cursor: "pointer" }}>{l}</div>
+          ))}
         </div>
-      </>)}
-      <div style={{height:16}}/>
+
+        {/* habits + tasks for the day */}
+        {sectionLabel("Habits")}
+        {dayStats.habits.length === 0 && <div style={{ fontSize: 13, color: S.textHint, padding: "6px 0" }}>No habits scheduled this day.</div>}
+        {dayStats.habits.map(h => <div key={h.id}>{row(h.done, h.name)}</div>)}
+
+        {sectionLabel("Tasks")}
+        {dayStats.tasks.length === 0 && <div style={{ fontSize: 13, color: S.textHint, padding: "6px 0" }}>No tasks due this day.</div>}
+        {dayStats.tasks.map(t => <div key={t.id}>{row(t.done, t.name, t.done && t.completedAt !== selDate ? "done early" : !t.done && selDate < todayStr ? "missed" : "")}</div>)}
+
+        {sectionLabel("Notes")}
+        {dayNotes.length === 0 && <div style={{ fontSize: 13, color: S.textHint, padding: "6px 0" }}>No notes for this day.</div>}
+        {dayNotes.map(nt => (
+          <div key={nt.id} style={{ background: S.surface, borderRadius: 10, padding: "10px 12px", marginBottom: 6, fontSize: 13, color: S.textPrimary, lineHeight: 1.55 }}>{nt.text}</div>
+        ))}
+      </div>
     </div>
   );
 }

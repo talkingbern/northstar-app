@@ -73,13 +73,35 @@ export function addHabit(habit) {
 export function deleteHabit(id) { save(KEYS.habits, getHabits().filter(h => h.id !== id)); }
 
 // ─── Tasks ────────────────────────────────────────────────────────────────────
-export function getTasks() { return load(KEYS.tasks, []); }
+// due is always a real date "YYYY-MM-DD". Old text values are converted once.
+function normalizeDue(t) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t.due || '')) return t.due;
+  const base = parseDate(t.createdAt || today());
+  if (t.due === 'this week') { base.setDate(base.getDate() + ((7 - base.getDay()) % 7)); return formatDate(base); }
+  if (t.due === 'end of month') return formatDate(new Date(base.getFullYear(), base.getMonth() + 1, 0));
+  return formatDate(base);
+}
+export function getTasks() {
+  const tasks = load(KEYS.tasks, []);
+  let changed = false;
+  tasks.forEach(t => { const d = normalizeDue(t); if (d !== t.due) { t.due = d; changed = true; } });
+  if (changed) save(KEYS.tasks, tasks);
+  return tasks;
+}
 export function addTask(task) {
   const tasks = getTasks();
   const n = { ...task, id: getNextId(), done: false, createdAt: today() };
+  n.due = normalizeDue(n);
   tasks.push(n); save(KEYS.tasks, tasks); return n;
 }
 export function deleteTask(id) { save(KEYS.tasks, getTasks().filter(t => t.id !== id)); }
+export function postponeTask(id, toDate) {
+  const tasks = getTasks();
+  const t = tasks.find(x => x.id === id);
+  if (!t) return;
+  t.due = toDate; t.postponed = (t.postponed || 0) + 1;
+  save(KEYS.tasks, tasks);
+}
 export function completeTask(id) {
   const tasks = getTasks();
   const t = tasks.find(x => x.id === id);
@@ -115,11 +137,11 @@ function recalcStreak(habitId) {
   if (!habit) return;
   let streak = 0;
   const d = new Date();
-  const todayKey = formatDate(d);
-  const todayLog = log[todayKey] || {};
-  if (!todayLog[habitId]) d.setDate(d.getDate() - 1); // grace period
-  for (let i = 0; i < 365; i++) {
+  const todayLog = log[formatDate(d)] || {};
+  if (isHabitScheduled(habit, formatDate(d)) && !todayLog[habitId]) d.setDate(d.getDate() - 1); // grace period
+  for (let i = 0; i < 400; i++) {
     const key = formatDate(d);
+    if (!isHabitScheduled(habit, key)) { d.setDate(d.getDate() - 1); continue; } // rest days don't break streaks
     if (log[key] && log[key][habitId]) { streak++; d.setDate(d.getDate() - 1); }
     else break;
   }
@@ -212,18 +234,49 @@ export function today() { return formatDate(new Date()); }
 export function formatDate(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+export function parseDate(str) { const [y, m, d] = str.split('-').map(Number); return new Date(y, m - 1, d); }
+export function addDays(str, n) { const d = parseDate(str); d.setDate(d.getDate() + n); return formatDate(d); }
 export function getDaysInRange(startDate, endDate) {
-  const days = [], d = new Date(startDate), end = new Date(endDate);
+  const days = [], d = parseDate(startDate), end = parseDate(endDate);
   while (d <= end) { days.push(formatDate(d)); d.setDate(d.getDate() + 1); }
   return days;
 }
 export function subtractDays(n) { const d = new Date(); d.setDate(d.getDate() - n); return formatDate(d); }
-export function getCompletionForDay(date) {
-  const habits = getHabits(), log = getHabitLog();
-  if (!habits.length) return 0;
-  const dl = log[date] || {};
-  return Math.round((habits.filter(h => dl[h.id]).length / habits.length) * 100);
+
+// Habit schedule: h.days = array of weekdays (0=Sun..6=Sat). Missing = every day.
+export function isHabitScheduled(h, date) {
+  if (h.createdAt && date < h.createdAt) return false;
+  if (!h.days || h.days.length === 0 || h.days.length === 7) return true;
+  return h.days.includes(parseDate(date).getDay());
 }
+
+// Everything that counts on a given day, and whether it was done.
+// A task counts on its due date, and on the day it was completed.
+export function getDayStats(date) {
+  const log = getHabitLog()[date] || {};
+  const habits = getHabits().filter(h => isHabitScheduled(h, date)).map(h => ({ ...h, done: !!log[h.id] }));
+  const tasks = getTasks()
+    .filter(t => t.due === date || t.completedAt === date || (date === today() && !t.done && t.due < date)) // today also shows overdue tasks
+    .map(t => ({ ...t, done: !!t.completedAt && t.completedAt <= date }));
+  const total = habits.length + tasks.length;
+  const done = habits.filter(h => h.done).length + tasks.filter(t => t.done).length;
+  return { date, habits, tasks, total, done, pct: total ? Math.round((done / total) * 100) : null };
+}
+export function getCompletionForDay(date) { return getDayStats(date).pct ?? 0; }
+
+// Completion for the Sun–Sat week containing `date` (future days ignored).
+export function getWeekStats(date) {
+  const start = addDays(date, -parseDate(date).getDay());
+  const end = addDays(start, 6);
+  let done = 0, total = 0;
+  getDaysInRange(start, end).forEach(d => { if (d > today()) return; const s = getDayStats(d); done += s.done; total += s.total; });
+  return { start, end, done, total, pct: total ? Math.round((done / total) * 100) : null };
+}
+export function getFirstActiveDate() {
+  const dates = [getOnboardedAt(), ...getHabits().map(h => h.createdAt), ...getTasks().map(t => t.createdAt)].filter(Boolean).sort();
+  return dates[0] || today();
+}
+export function getNotesForDay(date) { return getNotes().filter(n => n.date === date); }
 export function getBestWorstHabitInRange(startDate, endDate) {
   const habits = getHabits(), log = getHabitLog(), days = getDaysInRange(startDate, endDate);
   if (!habits.length || !days.length) return { best: null, worst: null };
@@ -241,12 +294,12 @@ export function getBestWorstDayInRange(startDate, endDate) {
 export function calcGoalProgress(areaId, rangeDays) {
   const habits = getHabits(), log = getHabitLog(), tasks = getTasks();
   const onboardedAt = getOnboardedAt() || today();
-  const daysSinceOnboard = Math.max(1, (new Date(today()) - new Date(onboardedAt)) / 86400000);
+  const daysSinceOnboard = Math.max(1, (parseDate(today()) - parseDate(onboardedAt)) / 86400000);
 
   // Habits contribution
   const areaHabits = habits.filter(h => h.area === areaId);
   const habitsDone = areaHabits.reduce((s, h) => s + rangeDays.filter(d => log[d] && log[d][h.id]).length, 0);
-  const habitsTotal = areaHabits.length * rangeDays.length;
+  const habitsTotal = areaHabits.reduce((s, h) => s + rangeDays.filter(d => isHabitScheduled(h, d)).length, 0);
   const habitRate = habitsTotal > 0 ? habitsDone / habitsTotal : 0;
 
   // Tasks contribution — completed tasks in this area / projected annual

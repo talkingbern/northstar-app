@@ -29,6 +29,7 @@ export default function SettingsScreen({ theme, onBack }) {
   const [showAddHabit, setShowAddHabit] = useState(false);
   const [newHabitName, setNewHabitName] = useState("");
   const [newHabitArea, setNewHabitArea] = useState("health");
+  const [newHabitDays, setNewHabitDays] = useState([0,1,2,3,4,5,6]);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [savedFeedback, setSavedFeedback] = useState(null);
@@ -50,7 +51,8 @@ export default function SettingsScreen({ theme, onBack }) {
 
   function handleAddHabit() {
     if(!newHabitName.trim()) return;
-    addHabit({ name:newHabitName.trim(), area:newHabitArea });
+    addHabit({ name:newHabitName.trim(), area:newHabitArea, days:newHabitDays.length?newHabitDays:[0,1,2,3,4,5,6] });
+    setNewHabitDays([0,1,2,3,4,5,6]);
     setHabits(getHabits());
     setNewHabitName(""); setShowAddHabit(false);
   }
@@ -164,7 +166,7 @@ export default function SettingsScreen({ theme, onBack }) {
             <div style={{ width:8, height:8, borderRadius:"50%", background:areaColor(h.area), flexShrink:0 }}/>
             <div style={{ flex:1 }}>
               <div style={{ fontSize:14, fontWeight:500, color:S.textPrimary }}>{h.name}</div>
-              <div style={{ fontSize:11, color:S.textHint, marginTop:1 }}>{areaLabel(h.area)} · 🔥 {h.streak||0}d streak</div>
+              <div style={{ fontSize:11, color:S.textHint, marginTop:1 }}>{areaLabel(h.area)} · {(!h.days||h.days.length===7)?'Every day':h.days.map(d=>['Su','Mo','Tu','We','Th','Fr','Sa'][d]).join(' ')} · {h.streak||0}d streak</div>
             </div>
             <button onClick={()=>setDeleteConfirm(h.id)} style={{ background:"none", border:"none", cursor:"pointer", color:S.textHint, fontSize:14 }}>🗑</button>
           </div>
@@ -173,11 +175,15 @@ export default function SettingsScreen({ theme, onBack }) {
 
       {showAddHabit&&(
         <div style={{ background:S.card, border:`0.5px solid ${S.borderMed}`, borderRadius:12, margin:"10px 16px 0", padding:"13px 14px" }}>
-          <div style={{ fontSize:12, color:S.textSecondary, marginBottom:8 }}>New habit — appears every day</div>
+          <div style={{ fontSize:12, color:S.textSecondary, marginBottom:8 }}>New habit — pick the days it applies</div>
           <input value={newHabitName} onChange={e=>setNewHabitName(e.target.value)} placeholder="e.g. Meditate, Cold shower, Practice guitar..." autoFocus style={{ width:"100%", background:S.surface, border:`0.5px solid ${S.borderMed}`, borderRadius:8, padding:"10px 11px", fontSize:13, fontFamily:"inherit", color:S.textPrimary, marginBottom:8 }}/>
           <select value={newHabitArea} onChange={e=>setNewHabitArea(e.target.value)} style={{ width:"100%", background:S.surface, border:`0.5px solid ${S.borderMed}`, borderRadius:8, padding:"9px 10px", fontSize:12, fontFamily:"inherit", color:S.textPrimary, marginBottom:10 }}>
             {HABIT_AREAS.map(a=><option key={a.id} value={a.id}>{a.label}</option>)}
           </select>
+          <div style={{ display:"flex", gap:5, marginBottom:6 }}>
+            {["S","M","T","W","T","F","S"].map((l,i)=>{const on=newHabitDays.includes(i);return <div key={i} onClick={()=>setNewHabitDays(d=>on?d.filter(x=>x!==i):[...d,i].sort())} style={{ flex:1, textAlign:"center", padding:"8px 0", borderRadius:8, fontSize:12, fontWeight:500, cursor:"pointer", border:`1px solid ${on?S.accent:S.borderMed}`, color:on?S.accent:S.textSecondary, background:on?S.accentBg:S.surface }}>{l}</div>;})}
+          </div>
+          <div style={{ fontSize:11, color:S.textHint, marginBottom:10 }}>{newHabitDays.length===7||newHabitDays.length===0?"Every day":`${newHabitDays.length}x per week`}</div>
           <button onClick={handleAddHabit} style={{ width:"100%", padding:10, background:S.accent, color:S.accentBg, border:"none", borderRadius:8, fontSize:13, fontWeight:500, cursor:"pointer", fontFamily:"inherit" }}>Add habit</button>
         </div>
       )}
@@ -209,7 +215,7 @@ export default function SettingsScreen({ theme, onBack }) {
         <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.45)", zIndex:50, display:"flex", alignItems:"flex-end" }}>
           <div style={{ background:S.card, borderRadius:"16px 16px 0 0", padding:20, width:"100%" }}>
             <div style={{ fontSize:16, fontWeight:500, color:"#C0392B", marginBottom:6 }}>Reset everything?</div>
-            <div style={{ fontSize:13, color:S.textSecondary, lineHeight:1.5, marginBottom:16 }}>This deletes your vision, goals, habits, history, notes — everything. You'll go back to onboarding including the intro video.</div>
+            <div style={{ fontSize:13, color:S.textSecondary, lineHeight:1.5, marginBottom:16 }}>This deletes your vision, goals, habits, history, notes — everything. You'll go back to onboarding.</div>
             <div style={{ display:"flex", gap:8 }}>
               <button onClick={()=>setShowResetConfirm(false)} style={{ flex:1, padding:10, background:S.surface, border:`0.5px solid ${S.borderMed}`, borderRadius:8, fontSize:13, color:S.textPrimary, cursor:"pointer", fontFamily:"inherit" }}>Cancel</button>
               <button onClick={handleReset} style={{ flex:1, padding:10, background:"#C0392B", color:"white", border:"none", borderRadius:8, fontSize:13, fontWeight:500, cursor:"pointer", fontFamily:"inherit" }}>Yes, reset</button>

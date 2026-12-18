@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { setUser, setOnboarded, saveVision, saveGoals, addHabit, addTask, hasSeenVideo, markVideoSeen } from "./store";
+import { setUser, setOnboarded, saveVision, saveGoals, addHabit, addTask } from "./store";
 import NorthstarLogo from "./NorthstarLogo";
 
 const AREAS = [
@@ -25,7 +25,6 @@ const HABIT_SUGGESTIONS = [
 ];
 
 const TOTAL_STEPS = 6;
-const VIDEO_ID = "2xdaH5a16PA"; // YouTube Shorts
 
 function ProgressDots({ step, total, accent }) {
   return (
@@ -37,91 +36,7 @@ function ProgressDots({ step, total, accent }) {
   );
 }
 
-// ── Video intro screen ────────────────────────────────────────────────────────
-function VideoIntro({ onComplete }) {
-  const [phase, setPhase] = useState("video"); // video | logo | done
-  const [showSkip, setShowSkip] = useState(false);
-  const [logoScale, setLogoScale] = useState(1);
-  const [logoMoved, setLogoMoved] = useState(false);
-  const [textVisible, setTextVisible] = useState(false);
-  const [opacity, setOpacity] = useState(1);
-  const skipTimer = useRef(null);
-
-  useEffect(() => {
-    // Show skip button after 2 seconds
-    skipTimer.current = setTimeout(() => setShowSkip(true), 2000);
-    return () => clearTimeout(skipTimer.current);
-  }, []);
-
-  function handleSkip() {
-    clearTimeout(skipTimer.current);
-    transitionToLogo();
-  }
-
-  function transitionToLogo() {
-    // Fade out video
-    setOpacity(0);
-    setTimeout(() => {
-      setPhase("logo");
-      setOpacity(1);
-      // After logo appears, animate it moving up
-      setTimeout(() => {
-        setLogoScale(0.55);
-        setLogoMoved(true);
-        setTimeout(() => {
-          setTextVisible(true);
-          setTimeout(() => {
-            onComplete();
-          }, 900);
-        }, 600);
-      }, 800);
-    }, 600);
-  }
-
-  if (phase === "logo") {
-    return (
-      <div style={{ minHeight:"100vh", background:"#181816", display:"flex", flexDirection:"column", alignItems:"center", justifyContent:logoMoved?"flex-start":"center", padding:"0 20px", transition:"justify-content 0.6s", paddingTop:logoMoved?60:0 }}>
-        <div style={{ display:"flex", flexDirection:"column", alignItems:"center", transition:"all 0.7s cubic-bezier(0.4,0,0.2,1)", transform:`scale(${logoScale})`, opacity:opacity }}>
-          <NorthstarLogo size={120} isDark={true}/>
-        </div>
-        {textVisible && (
-          <div style={{ marginTop:16, fontSize:32, fontWeight:600, color:"#EEEDE8", fontFamily:"'DM Serif Display',serif", letterSpacing:"-0.02em", animation:"fadeIn 0.5s ease", opacity:textVisible?1:0, transition:"opacity 0.5s" }}>
-            Northstar
-          </div>
-        )}
-        <style>{`@keyframes fadeIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }`}</style>
-      </div>
-    );
-  }
-
-  return (
-    <div style={{ minHeight:"100vh", background:"#000", position:"relative", overflow:"hidden", transition:"opacity 0.6s", opacity:opacity }}>
-      {/* YouTube embed - autoplay, muted for autoplay policy, fullscreen feel */}
-      <div style={{ position:"absolute", inset:0, display:"flex", alignItems:"center", justifyContent:"center" }}>
-        <iframe
-          src={`https://www.youtube.com/embed/${VIDEO_ID}?autoplay=1&mute=0&controls=0&loop=1&playlist=${VIDEO_ID}&rel=0&modestbranding=1&playsinline=1`}
-          style={{ width:"100%", height:"100%", border:"none", objectFit:"cover" }}
-          allow="autoplay; fullscreen"
-          allowFullScreen
-        />
-      </div>
-
-      {/* Tap anywhere overlay — tap shows skip button */}
-      <div onClick={() => setShowSkip(true)} style={{ position:"absolute", inset:0, zIndex:2 }}/>
-
-      {/* Skip button */}
-      {showSkip && (
-        <button onClick={handleSkip} style={{ position:"absolute", bottom:40, right:24, zIndex:10, background:"rgba(0,0,0,0.6)", border:"1px solid rgba(255,255,255,0.3)", borderRadius:24, padding:"10px 20px", fontSize:14, color:"white", cursor:"pointer", fontFamily:"inherit", backdropFilter:"blur(4px)" }}>
-          Skip →
-        </button>
-      )}
-    </div>
-  );
-}
-
 export default function Onboarding({ theme, onComplete }) {
-  const [showVideo, setShowVideo]           = useState(!hasSeenVideo());
-  const [splashDone, setSplashDone]         = useState(hasSeenVideo());
   const [step, setStep]                     = useState(0);
   const [username, setUsername]             = useState("");
   const [visions, setVisions]               = useState({});
@@ -138,12 +53,6 @@ export default function Onboarding({ theme, onComplete }) {
 
   const T = theme;
   const areaLabels = { health:"Health & Fitness", career:"Career & Finance", hobbies:"Hobbies & Growth", relationships:"Relationships", family:"Family & Friends", lifestyle:"Lifestyle" };
-
-  function handleVideoComplete() {
-    markVideoSeen();
-    setShowVideo(false);
-    setSplashDone(true);
-  }
 
   function next() { setStep(s => s + 1); }
   function back() { setStep(s => s - 1); }
@@ -169,9 +78,6 @@ export default function Onboarding({ theme, onComplete }) {
     setCustomHabits(prev => [...prev, { name:customHabitName.trim(), area:customHabitArea }]);
     setCustomHabitName("");
   }
-
-  // Show video intro first
-  if (showVideo) return <VideoIntro onComplete={handleVideoComplete}/>;
 
   const wrap = children => (
     <div style={{ minHeight:"100vh", background:"#181816", display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", padding:"24px 20px" }}>
@@ -239,7 +145,7 @@ export default function Onboarding({ theme, onComplete }) {
       <ProgressDots step={1} total={TOTAL_STEPS} accent="#97C459"/>
 
       {currentArea === 0 && (
-        <div style={{ background:"rgba(255,255,255,0.05)", border:"0.5px solid rgba(255,255,255,0.08)", borderRadius:12, padding:"14px 16px", marginBottom:16, borderLeft:"3px solid #97C459", borderRadius:"0 12px 12px 0" }}>
+        <div style={{ background:"rgba(255,255,255,0.05)", border:"0.5px solid rgba(255,255,255,0.08)", padding:"14px 16px", marginBottom:16, borderLeft:"3px solid #97C459", borderRadius:"0 12px 12px 0" }}>
           <p style={{ fontSize:14, color:"#EEEDE8", lineHeight:1.7, fontStyle:"italic", marginBottom:8 }}>"If you could have what you wanted and needed, what might that look like?"</p>
           <span style={{ fontSize:12, fontWeight:500, color:"#97C459" }}>— Jordan Peterson</span>
         </div>
