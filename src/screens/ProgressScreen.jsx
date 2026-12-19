@@ -1,9 +1,9 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import {
   getDayStats, getWeekStats, getNotesForDay, getFirstActiveDate,
-  getDaysInRange, addDays, parseDate, formatDate, today
+  addNote, getDaysInRange, addDays, parseDate, formatDate, today
 } from "../store";
-import NorthstarLogo from "../NorthstarLogo";
+import { Icon, ScreenHeader, Segmented } from "../ui";
 
 const SCALES = [["all","All time"],["year","Year"],["month","Month"],["week","Week"]];
 const W = 340, H = 210, PAD = { t: 14, r: 14, b: 26, l: 30 };
@@ -44,6 +44,9 @@ export default function ProgressScreen({ theme }) {
   const [selected, setSelected] = useState(null); // null = today
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState(0); // 0..1 position of the visible window start (fraction of the free space)
+  const [pickerYear, setPickerYear] = useState(null); // year shown in the jump-to picker, null = closed
+  const [noteFor, setNoteFor] = useState(null); // day whose note form is open
+  const [noteText, setNoteText] = useState("");
   const gesture = useRef(null);
   const svgRef = useRef(null);
 
@@ -85,10 +88,20 @@ export default function ProgressScreen({ theme }) {
   const weekBars = useMemo(() => getDaysInRange(weekStats.start, weekStats.end).map(d => ({ date: d, pct: d > todayStr ? null : getDayStats(d).pct })), [weekStats.start, tick]);
 
   function resetView() { setZoom(1); setPan(0); }
-  function changeScale(s) { setScale(s); resetView(); setAnchor(selected || todayStr); }
+  function changeScale(s) { setScale(s); resetView(); setAnchor(selected || todayStr); setPickerYear(null); }
+  // jump to a month (stays on weeks if you were browsing weeks) or a whole year
+  function jumpTo(newScale, date) {
+    setScale(newScale); resetView(); setPickerYear(null);
+    setAnchor(date < first ? first : date > todayStr ? todayStr : date);
+  }
+  function saveNote() {
+    if (!noteText.trim()) return;
+    addNote(noteText.trim(), selDate);
+    setNoteText(""); setNoteFor(null); setTick(t => t + 1);
+  }
   const canNext = scale !== "all" && range.end < todayStr;
   const canPrev = scale !== "all" && range.start > first;
-  function go(dir) { if ((dir > 0 && !canNext) || (dir < 0 && !canPrev)) return; setAnchor(shiftAnchor(scale, anchor, dir)); resetView(); }
+  function go(dir) { if ((dir > 0 && !canNext) || (dir < 0 && !canPrev)) return; setAnchor(shiftAnchor(scale, anchor, dir)); resetView(); setPickerYear(null); }
 
   // ── gestures: pinch to zoom, drag to pan when zoomed, swipe to change period when not zoomed, tap to select
   function dist(t) { return Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY); }
@@ -167,39 +180,59 @@ export default function ProgressScreen({ theme }) {
   const row = (done, text, sub) => (
     <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderBottom: `0.5px solid ${S.border}` }}>
       <div style={{ width: 18, height: 18, borderRadius: "50%", flexShrink: 0, border: `1.5px solid ${done ? accent : S.borderMed}`, background: done ? accent : "transparent", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        {done && <span style={{ color: S.isDark ? "#1E3A08" : "white", fontSize: 10, fontWeight: 700 }}>✓</span>}
+        {done && <Icon name="check" size={11} color={S.card} width={3.5} />}
       </div>
       <span style={{ fontSize: 13, color: done ? S.textPrimary : S.textSecondary, flex: 1 }}>{text}</span>
       {sub && <span style={{ fontSize: 10, color: S.textHint }}>{sub}</span>}
     </div>
   );
+  const firstYear = parseDate(first).getFullYear(), thisYear = parseDate(todayStr).getFullYear();
+  const navButton = (dir, ok) => (
+    <button onClick={() => go(dir)} disabled={!ok} aria-label={`${dir < 0 ? "Previous" : "Next"} ${scale}`} style={{ minWidth: 78, minHeight: 44, display: "flex", alignItems: "center", justifyContent: "center", gap: 4, background: S.card, border: `1px solid ${S.borderMed}`, borderRadius: 10, fontSize: 13, fontWeight: 500, color: S.textPrimary, opacity: ok ? 1 : 0.35, cursor: ok ? "pointer" : "default", padding: "0 8px" }}>
+      {dir < 0 && <Icon name="left" />}{dir < 0 ? "Prev" : "Next"}{dir > 0 && <Icon name="right" />}
+    </button>
+  );
+  const yearButton = (dir, ok) => (
+    <button onClick={() => setPickerYear(y => y + dir)} disabled={!ok} aria-label={dir < 0 ? "Earlier year" : "Later year"} style={{ width: 44, height: 40, display: "flex", alignItems: "center", justifyContent: "center", background: "none", border: "none", color: S.textPrimary, opacity: ok ? 1 : 0.25, cursor: ok ? "pointer" : "default" }}><Icon name={dir < 0 ? "left" : "right"} size={18} /></button>
+  );
   const sectionLabel = t => <div style={{ fontSize: 11, fontWeight: 500, letterSpacing: "0.1em", color: S.textHint, textTransform: "uppercase", margin: "16px 0 4px" }}>{t}</div>;
 
   return (
     <div style={{ paddingBottom: 24 }}>
-      <div style={{ background: S.card, borderBottom: `0.5px solid ${S.border}`, padding: "14px 20px 14px" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-          <NorthstarLogo size={18} isDark={S.isDark} />
-          <span style={{ fontSize: 11, fontWeight: 500, letterSpacing: "0.12em", color: S.textHint, textTransform: "uppercase" }}>Northstar</span>
-        </div>
-        <h1 style={{ fontSize: 26, fontWeight: 500, color: S.textPrimary, fontFamily: "'DM Serif Display',serif" }}>Progress</h1>
-        <p style={{ fontSize: 13, color: S.textSecondary, marginTop: 1 }}>Daily completion over time</p>
-      </div>
+      <ScreenHeader theme={S} title="Progress" sub="Daily completion over time" />
 
       <div style={{ padding: "14px 16px 0" }}>
         {/* scale tabs */}
-        <div style={{ display: "flex", background: S.surface, borderRadius: 10, padding: 3 }}>
-          {SCALES.map(([id, l]) => (
-            <div key={id} onClick={() => changeScale(id)} style={{ flex: 1, textAlign: "center", padding: "7px 0", borderRadius: 8, fontSize: 12.5, fontWeight: 500, cursor: "pointer", background: scale === id ? S.card : "transparent", color: scale === id ? S.textPrimary : S.textSecondary }}>{l}</div>
-          ))}
+        <Segmented theme={S} options={SCALES} value={scale} onChange={changeScale} />
+
+        {/* period header: arrows + tappable label */}
+        <div style={{ display: "flex", alignItems: "stretch", gap: 8, margin: "10px 0" }}>
+          {scale !== "all" && navButton(-1, canPrev)}
+          <button onClick={() => setPickerYear(pickerYear === null ? parseDate(range.end > todayStr ? todayStr : range.end).getFullYear() : null)} aria-expanded={pickerYear !== null} style={{ flex: 1, minHeight: 44, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, background: "none", border: "none", fontSize: 15, fontWeight: 500, color: S.textPrimary, cursor: "pointer", padding: 0 }}>
+            {periodLabel(scale, range)}
+            <span style={{ color: S.accent, transform: pickerYear !== null ? "rotate(180deg)" : "none", transition: "transform 0.2s" }}><Icon name="down" /></span>
+          </button>
+          {scale !== "all" && navButton(1, canNext)}
         </div>
 
-        {/* period header */}
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", margin: "12px 2px 4px" }}>
-          <button onClick={() => go(-1)} disabled={!canPrev} aria-label="Previous period" style={{ background: "none", border: "none", fontSize: 20, color: canPrev ? S.textPrimary : S.textHint, opacity: canPrev ? 1 : 0.3, cursor: canPrev ? "pointer" : "default", padding: "0 8px" }}>‹</button>
-          <div style={{ fontSize: 14, fontWeight: 500, color: S.textPrimary }}>{periodLabel(scale, range)}</div>
-          <button onClick={() => go(1)} disabled={!canNext} aria-label="Next period" style={{ background: "none", border: "none", fontSize: 20, color: canNext ? S.textPrimary : S.textHint, opacity: canNext ? 1 : 0.3, cursor: canNext ? "pointer" : "default", padding: "0 8px" }}>›</button>
-        </div>
+        {/* jump to a month or year */}
+        {pickerYear !== null && (
+          <div style={{ background: S.card, border: `0.5px solid ${S.borderMed}`, borderRadius: 14, padding: 12, marginBottom: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+              {yearButton(-1, pickerYear > firstYear)}
+              <button onClick={() => jumpTo("year", `${pickerYear}-12-31`)} style={{ background: S.surface, border: "none", borderRadius: 8, padding: "9px 14px", fontSize: 13, fontWeight: 500, color: S.accent, cursor: "pointer" }}>Show all of {pickerYear}</button>
+              {yearButton(1, pickerYear < thisYear)}
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
+              {MONTHS.map((m, i) => {
+                const start = formatDate(new Date(pickerYear, i, 1)), end = formatDate(new Date(pickerYear, i + 1, 0));
+                const ok = end >= first && start <= todayStr;
+                const on = (scale === "month" || scale === "week") && anchor.slice(0, 7) === start.slice(0, 7);
+                return <button key={m} disabled={!ok} onClick={() => jumpTo(scale === "week" ? "week" : "month", start)} style={{ padding: "11px 0", borderRadius: 8, fontSize: 13, fontWeight: 500, border: `1px solid ${on ? S.accent : "transparent"}`, background: on ? S.accentBg : S.surface, color: on ? S.accent : S.textPrimary, opacity: ok ? 1 : 0.3, cursor: ok ? "pointer" : "default" }}>{m}</button>;
+              })}
+            </div>
+          </div>
+        )}
 
         {/* graph */}
         <div style={{ background: S.card, border: `0.5px solid ${S.border}`, borderRadius: 14, padding: "10px 6px 4px", position: "relative", touchAction: zoom > 1 ? "none" : "pan-y" }}
@@ -260,7 +293,7 @@ export default function ProgressScreen({ theme }) {
         </div>
         <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
           {[["week", "View this week"], ["month", "View this month"]].map(([s, l]) => (
-            <div key={s} onClick={() => { setScale(s); setAnchor(selDate); resetView(); }} style={{ flex: 1, textAlign: "center", padding: "8px 0", borderRadius: 8, fontSize: 12, color: S.textSecondary, border: `0.5px solid ${S.borderMed}`, cursor: "pointer" }}>{l}</div>
+            <div key={s} onClick={() => { setScale(s); setAnchor(selDate); resetView(); setPickerYear(null); }} style={{ flex: 1, textAlign: "center", padding: "8px 0", borderRadius: 8, fontSize: 12, color: S.textSecondary, border: `0.5px solid ${S.borderMed}`, cursor: "pointer" }}>{l}</div>
           ))}
         </div>
 
@@ -274,10 +307,22 @@ export default function ProgressScreen({ theme }) {
         {dayStats.tasks.map(t => <div key={t.id}>{row(t.done, t.name, t.done && t.completedAt !== selDate ? "done early" : !t.done && selDate < todayStr ? "missed" : "")}</div>)}
 
         {sectionLabel("Notes")}
-        {dayNotes.length === 0 && <div style={{ fontSize: 13, color: S.textHint, padding: "6px 0" }}>No notes for this day.</div>}
         {dayNotes.map(nt => (
-          <div key={nt.id} style={{ background: S.surface, borderRadius: 10, padding: "10px 12px", marginBottom: 6, fontSize: 13, color: S.textPrimary, lineHeight: 1.55 }}>{nt.text}</div>
+          <div key={nt.id} style={{ background: S.surface, borderRadius: 10, padding: "10px 12px", marginBottom: 6, fontSize: 13, color: S.textPrimary, lineHeight: 1.55, whiteSpace: "pre-wrap" }}>{nt.text}</div>
         ))}
+        {noteFor === selDate ? (
+          <div style={{ marginTop: 6 }}>
+            <textarea autoFocus value={noteText} onChange={e => setNoteText(e.target.value)} placeholder="What happened this day?" aria-label={`Note for ${selLabel}`} style={{ width: "100%", minHeight: 84, background: S.surface, border: `0.5px solid ${S.borderMed}`, borderRadius: 10, padding: "10px 12px", fontSize: 16, color: S.textPrimary, lineHeight: 1.5, resize: "vertical" }} />
+            <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+              <button onClick={() => setNoteFor(null)} style={{ padding: "10px 16px", background: "none", border: `0.5px solid ${S.borderMed}`, borderRadius: 8, fontSize: 13, color: S.textSecondary, cursor: "pointer" }}>Cancel</button>
+              <button onClick={saveNote} disabled={!noteText.trim()} style={{ flex: 1, padding: 10, background: noteText.trim() ? S.accent : S.surface, color: noteText.trim() ? S.accentBg : S.textHint, border: "none", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Save note</button>
+            </div>
+          </div>
+        ) : (
+          <button onClick={() => { setNoteFor(selDate); setNoteText(""); }} style={{ width: "100%", marginTop: 4, padding: 11, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, background: "none", border: `1px dashed ${S.borderMed}`, borderRadius: 10, fontSize: 13, fontWeight: 500, color: S.accent, cursor: "pointer" }}>
+            <Icon name="plus" size={14} />{dayNotes.length ? "Add another note" : "Add a note"}
+          </button>
+        )}
       </div>
     </div>
   );

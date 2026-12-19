@@ -7,6 +7,7 @@ import ProgressScreen from "./screens/ProgressScreen";
 import InspirationScreen from "./screens/InspirationScreen";
 import SettingsScreen from "./screens/SettingsScreen";
 import NorthstarLogo from "./NorthstarLogo";
+import { makeTheme } from "./theme";
 import {
   isOnboarded, getThemePref, setThemePref, getUser,
   getDueMessages, markMessageRead, shouldShowWeeklyCheckin,
@@ -113,31 +114,7 @@ export default function App() {
     setTutorialStep(null);
   }
 
-  const theme = {
-    isDark, toggleTheme,
-    bg:            isDark ? "#181816" : "#F4F3EF",
-    card:          isDark ? "#222220" : "#FFFFFF",
-    surface:       isDark ? "#2A2A28" : "#EEEDE8",
-    border:        isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.09)",
-    borderMed:     isDark ? "rgba(255,255,255,0.15)" : "rgba(0,0,0,0.16)",
-    textPrimary:   isDark ? "#EEEDE8" : "#1C1C1A",
-    textSecondary: isDark ? "#A8A7A2" : "#5F5E5A",
-    textHint:      isDark ? "#6A6A66" : "#9A9890",
-    accent:        isDark ? "#97C459" : "#3B6D11",
-    accentBg:      isDark ? "#1E3A08" : "#EAF3DE",
-    accentTxt:     isDark ? "#C0DD97" : "#27500A",
-    blue:          isDark ? "#7AAEDF" : "#185FA5",
-    blueBg:        isDark ? "#0A2E50" : "#E6F1FB",
-    amber:         isDark ? "#EF9F27" : "#854F0B",
-    amberBg:       isDark ? "#3A2005" : "#FAEEDA",
-    themeBtnBorder:isDark ? "#97C459" : "rgba(0,0,0,0.22)",
-    themeBtnText:  isDark ? "#97C459" : "#1C1C1A",
-    navBg:         isDark ? "#222220" : "#FFFFFF",
-    missDot:       isDark ? "#555552" : "#B0ADA8",
-    missBorder:    isDark ? "#777774" : "#8A8780",
-  };
-
-  const T = theme;
+  const T = makeTheme(isDark, toggleTheme);
 
   if (onboarded === null) return (
     <div style={{ minHeight:"100vh", background:"#181816", display:"flex", alignItems:"center", justifyContent:"center" }}>
@@ -148,7 +125,7 @@ export default function App() {
   if (!onboarded) return (
     <>
       <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,300;0,400;0,500;0,600;1,400&family=DM+Serif+Display:ital@0;1&display=swap" rel="stylesheet"/>
-      <Onboarding theme={T} onComplete={() => {
+      <Onboarding onComplete={() => {
         setOnboarded(true);
         setScreen("habits");
         if (!isTutorialDone()) { setTutorialStep(0); setShowTutorial(true); }

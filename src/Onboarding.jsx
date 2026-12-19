@@ -1,15 +1,11 @@
-import { useState, useEffect, useRef } from "react";
-import { setUser, setOnboarded, saveVision, saveGoals, addHabit, addTask } from "./store";
+import { useState } from "react";
+import { setUser, setOnboarded, saveVision, saveGoals, addHabit, addTask, describeSchedule } from "./store";
 import NorthstarLogo from "./NorthstarLogo";
+import { VISION_AREAS as AREAS, areaLabel } from "./areas";
+import { AreaBadge, AreaPicker, HabitForm, Icon, IconButton, SchedulePicker } from "./ui";
+import { makeTheme } from "./theme";
 
-const AREAS = [
-  { id:"career",        title:"Career & Finance",        icon:"💼", bg:"#1E3A08", prompt:"Picture your ideal professional life in 4 years.", placeholder:"e.g. I am working as a software engineer earning €60k+, doing work I find meaningful..." },
-  { id:"relationships", title:"Intimate Relationships",  icon:"❤️", bg:"#3A0A1A", prompt:"Describe the relationship you want to be in.", placeholder:"e.g. I am in a committed relationship built on trust and shared goals..." },
-  { id:"health",        title:"Health & Fitness",        icon:"🏃", bg:"#0A2A1A", prompt:"How do you feel in your body? What are you physically capable of?", placeholder:"e.g. I wake up with energy, run 3x per week, have completed a half-marathon..." },
-  { id:"family",        title:"Family & Friends",        icon:"👥", bg:"#0A1A3A", prompt:"What does your social world look like in 4 years?", placeholder:"e.g. I see family regularly and have a small group of close, reliable friends..." },
-  { id:"hobbies",       title:"Hobbies & Growth",        icon:"🎯", bg:"#2A1A05", prompt:"What skills have you built? What do you do for joy?", placeholder:"e.g. I speak conversational Spanish, play guitar, and read 20+ books a year..." },
-  { id:"lifestyle",     title:"Lifestyle & Environment", icon:"🏡", bg:"#1A0A2A", prompt:"Where are you living? What does a typical day feel like?", placeholder:"e.g. I live in my own apartment, my mornings are calm and intentional..." },
-];
+const T = makeTheme(true); // onboarding is always dark
 
 const HABIT_SUGGESTIONS = [
   { name:"Wake up by 8:00 am",         area:"health" },
@@ -36,23 +32,19 @@ function ProgressDots({ step, total, accent }) {
   );
 }
 
-export default function Onboarding({ theme, onComplete }) {
+export default function Onboarding({ onComplete }) {
   const [step, setStep]                     = useState(0);
   const [username, setUsername]             = useState("");
   const [visions, setVisions]               = useState({});
   const [currentArea, setCurrentArea]       = useState(0);
   const [goalInputs, setGoalInputs]         = useState({});
-  const [selectedHabits, setSelectedHabits] = useState(new Set());
+  const [picked, setPicked]                 = useState({});   // suggestion name -> { freq, days }
+  const [editingName, setEditingName]       = useState(null); // suggestion whose schedule is open
   const [customHabits, setCustomHabits]     = useState([]);
-  const [customHabitName, setCustomHabitName] = useState("");
-  const [customHabitArea, setCustomHabitArea] = useState("health");
   const [tasks, setTasks]                   = useState([]);
   const [taskName, setTaskName]             = useState("");
   const [taskArea, setTaskArea]             = useState("health");
   const [taskDue, setTaskDue]               = useState("today");
-
-  const T = theme;
-  const areaLabels = { health:"Health & Fitness", career:"Career & Finance", hobbies:"Hobbies & Growth", relationships:"Relationships", family:"Family & Friends", lifestyle:"Lifestyle" };
 
   function next() { setStep(s => s + 1); }
   function back() { setStep(s => s - 1); }
@@ -66,17 +58,11 @@ export default function Onboarding({ theme, onComplete }) {
       if(text) goalsObj[area.id] = { "1yr": [{ text, label:"1 year" }] };
     });
     saveGoals(goalsObj);
-    HABIT_SUGGESTIONS.filter(h => selectedHabits.has(h.name)).forEach(h => addHabit(h));
+    HABIT_SUGGESTIONS.filter(h => picked[h.name]).forEach(h => addHabit({ ...h, ...picked[h.name] }));
     customHabits.forEach(h => addHabit(h));
     tasks.forEach(t => addTask(t));
     setOnboarded(true);
     onComplete();
-  }
-
-  function addCustomHabit() {
-    if(!customHabitName.trim()) return;
-    setCustomHabits(prev => [...prev, { name:customHabitName.trim(), area:customHabitArea }]);
-    setCustomHabitName("");
   }
 
   const wrap = children => (
@@ -156,7 +142,7 @@ export default function Onboarding({ theme, onComplete }) {
       </div>
 
       <div style={{ display:"flex", alignItems:"center", gap:12, marginBottom:14 }}>
-        <div style={{ width:40, height:40, borderRadius:10, background:area.bg, display:"flex", alignItems:"center", justifyContent:"center", fontSize:20 }}>{area.icon}</div>
+        <AreaBadge area={area} size={40}/>
         <div>
           <h2 style={{ fontSize:18, fontWeight:600, color:"#EEEDE8" }}>{area.title}</h2>
           <p style={{ fontSize:12, color:"#6A6A66" }}>{currentArea+1} of {AREAS.length}</p>
@@ -192,7 +178,7 @@ export default function Onboarding({ theme, onComplete }) {
     <h2 style={{ fontSize:20, fontWeight:600, color:"#EEEDE8", marginBottom:6 }}>Set your 1-year goals</h2>
     <p style={{ fontSize:13, color:"#A8A7A2", marginBottom:6, lineHeight:1.5 }}>For each life area, set one concrete target for this year.</p>
     <div style={{ background:"rgba(151,196,89,0.1)", border:"0.5px solid rgba(151,196,89,0.3)", borderRadius:10, padding:"10px 14px", marginBottom:16, display:"flex", gap:10 }}>
-      <span style={{ fontSize:15, flexShrink:0 }}>💡</span>
+      <Icon name="bulb" size={17} color="#97C459"/>
       <p style={{ fontSize:12, color:"#A8A7A2", lineHeight:1.5 }}>You can add <strong style={{color:"#97C459"}}>6-month</strong> and <strong style={{color:"#97C459"}}>custom timeframe goals</strong> anytime from the Goals screen.</p>
     </div>
     {AREAS.map(area => {
@@ -200,7 +186,7 @@ export default function Onboarding({ theme, onComplete }) {
       return (
         <div key={area.id} style={{ background:"rgba(255,255,255,0.05)", border:"0.5px solid rgba(255,255,255,0.08)", borderRadius:10, marginBottom:10, overflow:"hidden" }}>
           <div style={{ display:"flex", alignItems:"center", gap:10, padding:"11px 14px", borderBottom:"0.5px solid rgba(255,255,255,0.06)" }}>
-            <div style={{ width:28, height:28, borderRadius:6, background:area.bg, display:"flex", alignItems:"center", justifyContent:"center", fontSize:15 }}>{area.icon}</div>
+            <AreaBadge area={area} size={28}/>
             <div style={{ flex:1, minWidth:0 }}>
               <div style={{ fontSize:13, fontWeight:500, color:"#EEEDE8" }}>{area.title}</div>
               {visions[area.id] && <div style={{ fontSize:11, color:"#6A6A66", marginTop:1, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{visions[area.id].slice(0,50)}…</div>}
@@ -223,43 +209,53 @@ export default function Onboarding({ theme, onComplete }) {
 
   // ── Step 3: Habits ────────────────────────────────────────────────────────────
   if (step === 3) {
-    const allHabits = [...HABIT_SUGGESTIONS.map(h => ({...h, isCustom:false})), ...customHabits.map(h => ({...h, isCustom:true}))];
+    const count = Object.keys(picked).length + customHabits.length;
+    const ready = HABIT_SUGGESTIONS.every(h => picked[h.name]?.freq !== "days" || picked[h.name].days?.length);
     return wrap(<>
       <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:20 }}>
         <button onClick={back} style={{ background:"none", border:"none", fontSize:22, cursor:"pointer", color:"#A8A7A2", padding:0 }}>←</button>
-        <div style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:"#6A6A66", textTransform:"uppercase" }}>Step 3 of 4 — Daily Habits</div>
+        <div style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:"#6A6A66", textTransform:"uppercase" }}>Step 3 of 4 — Habits</div>
       </div>
       <ProgressDots step={3} total={TOTAL_STEPS} accent="#97C459"/>
-      <h2 style={{ fontSize:20, fontWeight:600, color:"#EEEDE8", marginBottom:6 }}>Choose your daily habits</h2>
-      <p style={{ fontSize:13, color:"#A8A7A2", marginBottom:4, lineHeight:1.5 }}>These show up every single day. Choose carefully.</p>
-      <p style={{ fontSize:12, color:"#97C459", marginBottom:16, fontWeight:500 }}>{selectedHabits.size + customHabits.length} selected</p>
-      {allHabits.map((h, i) => {
-        const isSel = h.isCustom ? true : selectedHabits.has(h.name);
+      <h2 style={{ fontSize:20, fontWeight:600, color:"#EEEDE8", marginBottom:6 }}>Choose your habits</h2>
+      <p style={{ fontSize:13, color:"#A8A7A2", marginBottom:4, lineHeight:1.5 }}>Every day, or only on the days you choose. Start small: a few you keep beat ten you drop.</p>
+      <p style={{ fontSize:12, color:"#97C459", marginBottom:16, fontWeight:500 }}>{count} selected</p>
+      {HABIT_SUGGESTIONS.map(h => {
+        const schedule = picked[h.name], isOpen = schedule && editingName === h.name;
         return (
-          <div key={h.name+i} onClick={() => { if(h.isCustom) return; setSelectedHabits(s => { const n=new Set(s); isSel?n.delete(h.name):n.add(h.name); return n; }); }}
-            style={{ display:"flex", alignItems:"center", gap:12, background:isSel?"rgba(151,196,89,0.1)":"rgba(255,255,255,0.04)", border:`1px solid ${isSel?"#97C459":"rgba(255,255,255,0.08)"}`, borderRadius:10, padding:"12px 14px", marginBottom:8, cursor:"pointer", transition:"all 0.15s", userSelect:"none" }}>
-            <div style={{ width:22, height:22, borderRadius:"50%", border:`2px solid ${isSel?"#97C459":"rgba(255,255,255,0.2)"}`, background:isSel?"#97C459":"transparent", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0, transition:"all 0.15s" }}>
-              {isSel && <span style={{ color:"#1E3A08", fontSize:12 }}>✓</span>}
+          <div key={h.name} style={{ background:schedule?"rgba(151,196,89,0.1)":"rgba(255,255,255,0.04)", border:`1px solid ${schedule?"#97C459":"rgba(255,255,255,0.08)"}`, borderRadius:10, marginBottom:8, transition:"all 0.15s" }}>
+            <div style={{ display:"flex", alignItems:"center", paddingRight:14 }}>
+              <div onClick={() => setPicked(p => { const n = { ...p }; if (n[h.name]) delete n[h.name]; else n[h.name] = { freq:"daily", days:[] }; return n; })} style={{ flex:1, display:"flex", alignItems:"center", gap:12, padding:"12px 14px", cursor:"pointer", userSelect:"none" }}>
+                <div style={{ width:22, height:22, borderRadius:"50%", border:`2px solid ${schedule?"#97C459":"rgba(255,255,255,0.2)"}`, background:schedule?"#97C459":"transparent", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>
+                  {schedule && <Icon name="check" size={13} color="#1E3A08" width={3}/>}
+                </div>
+                <div>
+                  <div style={{ fontSize:14, fontWeight:500, color:"#EEEDE8" }}>{h.name}</div>
+                  <div style={{ fontSize:11, color:T.textHint, marginTop:1 }}>{areaLabel(h.area)}</div>
+                </div>
+              </div>
+              {schedule && <button onClick={() => setEditingName(isOpen ? null : h.name)} style={{ background:"none", border:"none", padding:"8px 0", fontSize:12, fontWeight:500, color:"#97C459", cursor:"pointer" }}>{isOpen ? "Done" : `${schedule.freq === "days" && !schedule.days.length ? "Pick days" : describeSchedule(schedule)} · Change`}</button>}
             </div>
-            <div style={{ flex:1 }}>
-              <div style={{ fontSize:14, fontWeight:500, color:"#EEEDE8" }}>{h.name}</div>
-              <div style={{ fontSize:11, color:"#6A6A66", marginTop:1 }}>{areaLabels[h.area] || h.area}</div>
-            </div>
-            {h.isCustom && <button onClick={e => { e.stopPropagation(); setCustomHabits(prev => prev.filter((_,j) => j !== i - HABIT_SUGGESTIONS.length)); }} style={{ background:"none", border:"none", cursor:"pointer", color:"#6A6A66", fontSize:14 }}>✕</button>}
+            {isOpen && <div style={{ padding:"0 12px 12px" }}><SchedulePicker theme={T} value={schedule} onChange={v => setPicked(p => ({ ...p, [h.name]:v }))}/></div>}
           </div>
         );
       })}
-      <div style={{ background:"rgba(255,255,255,0.05)", border:"0.5px solid rgba(255,255,255,0.08)", borderRadius:10, padding:"12px 14px", marginBottom:16 }}>
-        <div style={{ fontSize:12, color:"#A8A7A2", marginBottom:8 }}>Add a custom habit</div>
-        <div style={{ display:"flex", gap:8, marginBottom:8 }}>
-          <input value={customHabitName} onChange={e => setCustomHabitName(e.target.value)} onKeyDown={e => e.key==="Enter" && addCustomHabit()} placeholder="e.g. Practice guitar" style={{ flex:1, background:"rgba(255,255,255,0.07)", border:"0.5px solid rgba(255,255,255,0.1)", borderRadius:8, padding:"8px 10px", fontSize:13, color:"#EEEDE8", fontFamily:"inherit" }}/>
-          <button onClick={addCustomHabit} style={{ padding:"8px 14px", background:"#97C459", color:"#1E3A08", border:"none", borderRadius:8, fontSize:13, fontWeight:500, cursor:"pointer", fontFamily:"inherit" }}>Add</button>
+      {customHabits.map((h, i) => (
+        <div key={i} style={{ display:"flex", alignItems:"center", gap:12, background:"rgba(151,196,89,0.1)", border:"1px solid #97C459", borderRadius:10, padding:"8px 8px 8px 14px", marginBottom:8 }}>
+          <div style={{ width:22, height:22, borderRadius:"50%", background:"#97C459", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}><Icon name="check" size={13} color="#1E3A08" width={3}/></div>
+          <div style={{ flex:1 }}>
+            <div style={{ fontSize:14, fontWeight:500, color:"#EEEDE8" }}>{h.name}</div>
+            <div style={{ fontSize:11, color:T.textHint, marginTop:1 }}>{areaLabel(h.area)} · {describeSchedule(h)}</div>
+          </div>
+          <IconButton icon="x" label={`Remove ${h.name}`} color={T.textHint} size={14} onClick={() => setCustomHabits(prev => prev.filter((_,j) => j !== i))}/>
         </div>
-        <select value={customHabitArea} onChange={e => setCustomHabitArea(e.target.value)} style={{ width:"100%", background:"rgba(255,255,255,0.07)", border:"0.5px solid rgba(255,255,255,0.1)", borderRadius:8, padding:"8px 10px", fontSize:12, color:"#EEEDE8", fontFamily:"inherit" }}>
-          {Object.entries(areaLabels).map(([id,lbl]) => <option key={id} value={id}>{lbl}</option>)}
-        </select>
+      ))}
+      <div style={{ background:T.card, border:"0.5px solid rgba(255,255,255,0.08)", borderRadius:10, padding:"12px 14px", marginBottom:16 }}>
+        <div style={{ fontSize:12, color:"#A8A7A2", marginBottom:8 }}>Add your own habit</div>
+        <HabitForm theme={T} submitLabel="Add habit" onSubmit={h => setCustomHabits(prev => [...prev, h])}/>
       </div>
-      <button onClick={next} style={{ width:"100%", padding:14, background:"#97C459", color:"#1E3A08", border:"none", borderRadius:10, fontSize:15, fontWeight:600, cursor:"pointer", fontFamily:"inherit" }}>Next: Tasks →</button>
+      {!ready && <p style={{ fontSize:12, color:T.amber, marginBottom:8 }}>One of your habits has no days picked yet.</p>}
+      <button onClick={next} disabled={!ready} style={{ width:"100%", padding:14, background:ready?"#97C459":T.surface, color:ready?"#1E3A08":T.textHint, border:"none", borderRadius:10, fontSize:15, fontWeight:600, cursor:"pointer" }}>Next: Tasks →</button>
     </>);
   }
 
@@ -279,14 +275,12 @@ export default function Onboarding({ theme, onComplete }) {
           <div style={{ fontSize:13, color:"#EEEDE8" }}>{t.name}</div>
           <div style={{ fontSize:11, color:"#6A6A66" }}>Due: {t.due}</div>
         </div>
-        <button onClick={() => setTasks(ts => ts.filter((_,j) => j!==i))} style={{ background:"none", border:"none", cursor:"pointer", color:"#6A6A66", fontSize:14 }}>✕</button>
+        <IconButton icon="x" label={`Remove ${t.name}`} color={T.textHint} size={14} onClick={() => setTasks(ts => ts.filter((_,j) => j!==i))}/>
       </div>
     ))}
     <div style={{ background:"rgba(255,255,255,0.05)", border:"0.5px solid rgba(255,255,255,0.08)", borderRadius:10, padding:"12px 14px", marginBottom:16 }}>
       <input value={taskName} onChange={e => setTaskName(e.target.value)} placeholder="Task name..." style={{ width:"100%", background:"rgba(255,255,255,0.07)", border:"0.5px solid rgba(255,255,255,0.1)", borderRadius:8, padding:"9px 11px", fontSize:13, color:"#EEEDE8", fontFamily:"inherit", marginBottom:8 }}/>
-      <select value={taskArea} onChange={e => setTaskArea(e.target.value)} style={{ width:"100%", background:"rgba(255,255,255,0.07)", border:"0.5px solid rgba(255,255,255,0.1)", borderRadius:8, padding:"8px 10px", fontSize:12, color:"#EEEDE8", fontFamily:"inherit", marginBottom:8 }}>
-        {Object.entries(areaLabels).map(([id,lbl]) => <option key={id} value={id}>{lbl}</option>)}
-      </select>
+      <div style={{ marginBottom:10 }}><AreaPicker theme={T} value={taskArea} onChange={setTaskArea}/></div>
       <div style={{ display:"flex", gap:6, marginBottom:10 }}>
         {[["today","Today"],["this week","This week"],["end of month","This month"]].map(([val,lbl]) => (
           <div key={val} onClick={() => setTaskDue(val)} style={{ padding:"5px 11px", borderRadius:20, fontSize:12, border:`1px solid ${taskDue===val?"#7AAEDF":"rgba(255,255,255,0.12)"}`, color:taskDue===val?"#7AAEDF":"#A8A7A2", background:taskDue===val?"rgba(122,174,223,0.15)":"rgba(255,255,255,0.04)", cursor:"pointer", userSelect:"none" }}>{lbl}</div>

@@ -63,14 +63,54 @@ export function getGoals() { return load(KEYS.goals, {}); }
 export function saveGoals(goals) { save(KEYS.goals, goals); }
 
 // ─── Habits ───────────────────────────────────────────────────────────────────
-export function getHabits() { return load(KEYS.habits, []); }
-export function saveHabits(h) { save(KEYS.habits, h); }
-export function addHabit(habit) {
+// A habit has a schedule: { freq:'daily' } or { freq:'days', days:[0-6] } (0 = Sunday).
+// When a schedule is edited, the old one is kept in h.history as { ...schedule, until:date },
+// so past days keep the percentages they had.
+function cleanSchedule(s) {
+  const days = [...new Set(s.days || [])].sort();
+  if (s.freq !== 'daily' && days.length > 0 && days.length < 7) return { freq: 'days', days };
+  return { freq: 'daily' };
+}
+function setSchedule(habit, schedule) {
+  delete habit.days;
+  return Object.assign(habit, schedule);
+}
+export function getHabits() {
+  const habits = load(KEYS.habits, []);
+  let changed = false;
+  habits.forEach(h => { if (!h.freq) { setSchedule(h, cleanSchedule(h)); changed = true; } }); // habits from before v8
+  if (changed) save(KEYS.habits, habits);
+  return habits;
+}
+export function addHabit({ name, area, ...schedule }) {
   const habits = getHabits();
-  const n = { ...habit, id: getNextId(), streak: 0, createdAt: today() };
+  const n = { name, area, ...cleanSchedule(schedule), id: getNextId(), createdAt: today() };
   habits.push(n); save(KEYS.habits, habits); return n;
 }
+export function updateHabit(id, { name, area, ...schedule }) {
+  const habits = getHabits();
+  const h = habits.find(x => x.id === id);
+  if (!h) return;
+  h.name = name; h.area = area;
+  const prev = cleanSchedule(h), next = cleanSchedule(schedule);
+  if (JSON.stringify(prev) !== JSON.stringify(next)) {
+    const yesterday = addDays(today(), -1);
+    const history = h.history || [];
+    const existedYesterday = !h.createdAt || h.createdAt <= yesterday;
+    if (existedYesterday && !history.some(x => x.until === yesterday)) h.history = [...history, { ...prev, until: yesterday }];
+    setSchedule(h, next);
+  }
+  save(KEYS.habits, habits);
+}
 export function deleteHabit(id) { save(KEYS.habits, getHabits().filter(h => h.id !== id)); }
+
+// The schedule a habit had on a given date
+function scheduleOn(h, date) { return (h.history || []).find(x => x.until >= date) || h; }
+
+export function describeSchedule(h) {
+  if (h.freq === 'days') return h.days.map(d => ['Su','Mo','Tu','We','Th','Fr','Sa'][d]).join(' ');
+  return 'Every day';
+}
 
 // ─── Tasks ────────────────────────────────────────────────────────────────────
 // due is always a real date "YYYY-MM-DD". Old text values are converted once.
@@ -129,24 +169,17 @@ export function toggleHabitForDay(habitId, date, value) {
   if (!log[date]) log[date] = {};
   log[date][habitId] = value;
   save(KEYS.habitLog, log);
-  recalcStreak(habitId);
 }
-function recalcStreak(habitId) {
-  const log = getHabitLog(), habits = getHabits();
-  const habit = habits.find(h => h.id === habitId);
-  if (!habit) return;
-  let streak = 0;
-  const d = new Date();
-  const todayLog = log[formatDate(d)] || {};
-  if (isHabitScheduled(habit, formatDate(d)) && !todayLog[habitId]) d.setDate(d.getDate() - 1); // grace period
-  for (let i = 0; i < 400; i++) {
-    const key = formatDate(d);
-    if (!isHabitScheduled(habit, key)) { d.setDate(d.getDate() - 1); continue; } // rest days don't break streaks
-    if (log[key] && log[key][habitId]) { streak++; d.setDate(d.getDate() - 1); }
-    else break;
+// Scheduled days completed in a row. Today doesn't break a streak until it's over; rest days never do.
+export function getStreak(habit) {
+  const log = getHabitLog(), t = today();
+  let streak = 0, d = t;
+  for (let i = 0; i < 4000 && (!habit.createdAt || d >= habit.createdAt); i++, d = addDays(d, -1)) {
+    if (!isHabitScheduled(habit, d)) continue;
+    if (log[d]?.[habit.id]) streak++;
+    else if (d !== t) break;
   }
-  habit.streak = streak;
-  save(KEYS.habits, habits);
+  return streak;
 }
 
 // ─── Task Log ─────────────────────────────────────────────────────────────────
@@ -154,9 +187,9 @@ export function getTaskLog() { return load(KEYS.taskLog, {}); }
 
 // ─── Notes ────────────────────────────────────────────────────────────────────
 export function getNotes() { return load(KEYS.notes, []); }
-export function addNote(text) {
+export function addNote(text, date = today()) {
   const notes = getNotes();
-  const n = { id: getNextId(), text, ts: new Date().toLocaleString(), date: today() };
+  const n = { id: getNextId(), text, ts: new Date().toLocaleString(), date };
   notes.unshift(n); save(KEYS.notes, notes); return n;
 }
 export function deleteNote(id) { save(KEYS.notes, getNotes().filter(n => n.id !== id)); }
@@ -243,11 +276,10 @@ export function getDaysInRange(startDate, endDate) {
 }
 export function subtractDays(n) { const d = new Date(); d.setDate(d.getDate() - n); return formatDate(d); }
 
-// Habit schedule: h.days = array of weekdays (0=Sun..6=Sat). Missing = every day.
 export function isHabitScheduled(h, date) {
   if (h.createdAt && date < h.createdAt) return false;
-  if (!h.days || h.days.length === 0 || h.days.length === 7) return true;
-  return h.days.includes(parseDate(date).getDay());
+  const s = scheduleOn(h, date);
+  return s.freq === 'days' ? s.days.includes(parseDate(date).getDay()) : true;
 }
 
 // Everything that counts on a given day, and whether it was done.

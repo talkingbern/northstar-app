@@ -1,23 +1,17 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import {
   getHabits, getTasks, addTask, deleteTask, completeTask, uncompleteTask, postponeTask,
-  toggleHabitForDay, getHabitLog, today, addDays, parseDate, isHabitScheduled, getDayStats, checkAndAddCelebration
+  toggleHabitForDay, getHabitLog, today, addDays, parseDate, isHabitScheduled, getDayStats, getStreak, checkAndAddCelebration
 } from "../store";
 import NorthstarLogo from "../NorthstarLogo";
-
-const AREAS = [
-  { id:"health",        label:"Health & Fitness",  color:"#3B6D11", darkColor:"#97C459" },
-  { id:"career",        label:"Career & Finance",  color:"#185FA5", darkColor:"#7AAEDF" },
-  { id:"hobbies",       label:"Hobbies & Growth",  color:"#854F0B", darkColor:"#EF9F27" },
-  { id:"relationships", label:"Relationships",      color:"#8B1A1A", darkColor:"#E57373" },
-  { id:"family",        label:"Family & Friends",  color:"#0D6B5E", darkColor:"#4DB6AC" },
-  { id:"lifestyle",     label:"Lifestyle",         color:"#4B2E8A", darkColor:"#B39DDB" },
-];
+import { areaColor as colorOf, areaLabel } from "../areas";
+import { AreaPicker, Icon, IconButton, Segmented } from "../ui";
+import useSwipe from "../useSwipe";
 
 export default function HabitsScreen({ theme, onOpenSettings }) {
-  const [habits, setHabits]           = useState([]);
-  const [tasks, setTasks]             = useState([]);
-  const [habitLog, setHabitLog]       = useState({});
+  const [habits, setHabits]           = useState(getHabits);
+  const [tasks, setTasks]             = useState(getTasks);
+  const [habitLog, setHabitLog]       = useState(getHabitLog);
   const [pane, setPane]               = useState("habits"); // habits | tasks
   const [showTaskForm, setShowTaskForm] = useState(false);
   const [taskName, setTaskName]       = useState("");
@@ -25,21 +19,24 @@ export default function HabitsScreen({ theme, onOpenSettings }) {
   const [taskDue, setTaskDue]         = useState("today");
   const [taskDate, setTaskDate]       = useState("");
   const [postponeId, setPostponeId]   = useState(null);
-  const [showUpcoming, setShowUpcoming] = useState(false);
+  const [showUpcoming, setShowUpcoming] = useState(true);
   const [celebration, setCelebration] = useState(null);
   const [shareVisible, setShareVisible] = useState(false);
-  const touch = useRef(null);
 
   const todayStr = today();
   const dateObj = parseDate(todayStr);
   const dayName = dateObj.toLocaleDateString("en-US", { weekday:"long" });
   const dateLabel = dateObj.toLocaleDateString("en-US", { month:"long", day:"numeric" });
 
-  useEffect(() => { reload(); }, []);
   function reload() { setHabits(getHabits()); setTasks(getTasks()); setHabitLog(getHabitLog()); }
+  // Refresh when the app is reopened, so a new day starts fresh
+  useEffect(() => {
+    const onShow = () => { if (!document.hidden) reload(); };
+    document.addEventListener("visibilitychange", onShow);
+    return () => document.removeEventListener("visibilitychange", onShow);
+  }, []);
 
-  function areaColor(id) { const a = AREAS.find(x=>x.id===id); return a?(theme.isDark?a.darkColor:a.color):theme.accent; }
-  function areaLabel(id) { return AREAS.find(x=>x.id===id)?.label||id; }
+  const areaColor = id => colorOf(id, theme);
   function isHabitDone(id) { return !!(habitLog[todayStr]&&habitLog[todayStr][id]); }
   function niceDate(d) {
     if (d === todayStr) return "Today";
@@ -54,7 +51,7 @@ export default function HabitsScreen({ theme, onOpenSettings }) {
     if (!wasDone) {
       const updated = getHabits().find(h=>h.id===id);
       if (updated) {
-        const milestone = checkAndAddCelebration(id, updated.streak);
+        const milestone = checkAndAddCelebration(id, getStreak(updated));
         if (milestone) setCelebration({ habit:updated.name, streak:milestone });
       }
     }
@@ -76,28 +73,16 @@ export default function HabitsScreen({ theme, onOpenSettings }) {
     reload();
   }
 
-  // swipe left/right between Habits and Tasks
-  function onTouchStart(e) { const t = e.touches[0]; touch.current = { x:t.clientX, y:t.clientY }; }
-  function onTouchEnd(e) {
-    if (!touch.current) return;
-    const t = e.changedTouches[0];
-    const dx = t.clientX - touch.current.x, dy = t.clientY - touch.current.y;
-    touch.current = null;
-    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-    if (dx < 0) setPane("tasks"); else setPane("habits");
-  }
+  const swipe = useSwipe(() => setPane("tasks"), () => setPane("habits"));
 
   const todayHabits   = habits.filter(h => isHabitScheduled(h, todayStr));
-  const stats         = getDayStats(todayStr);
   const overdue       = tasks.filter(t => !t.done && t.due < todayStr);
   const dueToday      = tasks.filter(t => !t.done && t.due === todayStr);
   const upcoming      = tasks.filter(t => !t.done && t.due > todayStr).sort((a,b)=>a.due.localeCompare(b.due));
   const completedToday = tasks.filter(t => t.done && t.completedAt === todayStr);
   const openNow       = overdue.length + dueToday.length;
-  // Bar counts habits + tasks that matter today (overdue count too, so it can't be gamed by ignoring them)
-  const total = todayHabits.length + openNow + completedToday.length;
-  const done  = todayHabits.filter(h=>isHabitDone(h.id)).length + completedToday.length;
-  const pct   = total>0?Math.round((done/total)*100):0;
+  const stats = getDayStats(todayStr); // same numbers as the Progress screen
+  const { total, done } = stats, pct = stats.pct ?? 0;
   const S = theme;
 
   function taskRow(t, kind) {
@@ -116,7 +101,7 @@ export default function HabitsScreen({ theme, onOpenSettings }) {
             </div>
           </div>
           <button onClick={()=>setPostponeId(postponeId===t.id?null:t.id)} style={{ background:"none", border:"none", cursor:"pointer", color:S.textSecondary, fontSize:12, fontFamily:"inherit", padding:"2px 4px" }}>Postpone</button>
-          <button onClick={()=>handleDeleteTask(t.id)} aria-label="Delete task" style={{ background:"none", border:"none", cursor:"pointer", color:S.textHint, fontSize:16, padding:"0 2px" }}>×</button>
+          <IconButton icon="x" label="Delete task" size={14} color={S.textHint} onClick={()=>handleDeleteTask(t.id)}/>
         </div>
         {postponeId===t.id && (
           <div style={{ display:"flex", gap:6, padding:"0 13px 11px 44px", flexWrap:"wrap", alignItems:"center" }}>
@@ -137,7 +122,7 @@ export default function HabitsScreen({ theme, onOpenSettings }) {
   );
 
   return (
-    <div onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} style={{ minHeight:"70vh" }}>
+    <div {...swipe} style={{ minHeight:"70vh" }}>
       {/* Milestone celebration */}
       {celebration && (
         <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.7)", zIndex:200, display:"flex", alignItems:"center", justifyContent:"center", padding:24 }}>
@@ -165,9 +150,9 @@ export default function HabitsScreen({ theme, onOpenSettings }) {
               <div style={{ fontSize:13, color:S.textSecondary, marginBottom:12 }}>{dayName}</div>
               {todayHabits.filter(h=>isHabitDone(h.id)).map(h => (
                 <div key={h.id} style={{ display:"flex", alignItems:"center", gap:8, marginBottom:5 }}>
-                  <span style={{ color:S.accent, fontSize:12 }}>✓</span>
+                  <Icon name="check" size={13} color={S.accent} width={3}/>
                   <span style={{ fontSize:13, color:S.textPrimary }}>{h.name}</span>
-                  <span style={{ fontSize:11, color:S.textHint, marginLeft:"auto" }}>{h.streak}d streak</span>
+                  <span style={{ fontSize:11, color:S.textHint, marginLeft:"auto" }}>{getStreak(h)}d streak</span>
                 </div>
               ))}
               <div style={{ marginTop:12, fontSize:11, color:S.textHint, textAlign:"center", fontStyle:"italic" }}>Northstar</div>
@@ -210,11 +195,10 @@ export default function HabitsScreen({ theme, onOpenSettings }) {
       </div>
 
       {/* Habits / Tasks switch (also swipeable) */}
-      <div style={{ display:"flex", margin:"14px 16px 2px", background:S.surface, borderRadius:10, padding:3 }}>
-        {[["habits",`Habits ${todayHabits.filter(h=>isHabitDone(h.id)).length}/${todayHabits.length}`],["tasks",`Tasks${openNow?` · ${openNow} open`:""}`]].map(([id,l])=>(
-          <div key={id} onClick={()=>setPane(id)} style={{ flex:1, textAlign:"center", padding:"8px 0", borderRadius:8, fontSize:13, fontWeight:500, cursor:"pointer", background:pane===id?S.card:"transparent", color:pane===id?S.textPrimary:S.textSecondary, transition:"all 0.15s" }}>{l}</div>
-        ))}
-      </div>
+      <Segmented theme={S} value={pane} onChange={setPane} style={{ margin:"14px 16px 2px" }} options={[
+        ["habits", `Habits ${todayHabits.filter(h=>isHabitDone(h.id)).length}/${todayHabits.length}`],
+        ["tasks", `Tasks${openNow?` · ${openNow} open`:""}`],
+      ]}/>
 
       {pane==="habits" && (<>
         {label("My Habits", <button onClick={onOpenSettings} style={{ fontSize:12, color:S.accent, background:"none", border:"none", cursor:"pointer", fontFamily:"inherit", fontWeight:500 }}>Edit in Settings →</button>)}
@@ -234,13 +218,13 @@ export default function HabitsScreen({ theme, onOpenSettings }) {
             <div key={h.id} onClick={() => handleToggleHabit(h.id)} style={{ background:S.card, border:`0.5px solid ${S.border}`, borderLeft:`3px solid ${color}`, borderRadius:10, margin:"0 16px 7px", cursor:"pointer" }}>
               <div style={{ display:"flex", alignItems:"center", gap:12, padding:"12px 13px" }}>
                 <div style={{ width:26, height:26, borderRadius:"50%", border:`1.5px solid ${isDone?color:S.borderMed}`, background:isDone?color:"transparent", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0, transition:"all 0.15s" }}>
-                  {isDone && <span style={{ color:"white", fontSize:13 }}>✓</span>}
+                  {isDone && <Icon name="check" size={15} color={S.card} width={3}/>}
                 </div>
                 <div style={{ flex:1 }}>
                   <div style={{ fontSize:14, fontWeight:500, color:isDone?S.textHint:S.textPrimary, textDecoration:isDone?"line-through":"none" }}>{h.name}</div>
                   <div style={{ display:"flex", gap:8, marginTop:3, alignItems:"center" }}>
                     <span style={{ fontSize:10, padding:"2px 7px", borderRadius:20, background:S.surface, color:S.textSecondary }}>{areaLabel(h.area)}</span>
-                    <span style={{ fontSize:11, color:S.textHint }}>{(h.streak||0)>0?`${h.streak} day streak`:"Start today"}</span>
+                    {getStreak(h)>0 && <span style={{ fontSize:11, color:S.textHint }}>{getStreak(h)} day streak</span>}
                   </div>
                 </div>
               </div>
@@ -255,10 +239,9 @@ export default function HabitsScreen({ theme, onOpenSettings }) {
         {showTaskForm && (
           <div style={{ background:S.card, border:`0.5px solid ${S.borderMed}`, borderRadius:10, margin:"0 16px 10px", padding:"13px 14px" }}>
             <input value={taskName} onChange={e=>setTaskName(e.target.value)} placeholder="Task name..." onKeyDown={e=>e.key==="Enter"&&handleAddTask()} autoFocus style={{ width:"100%", background:S.surface, border:`0.5px solid ${S.borderMed}`, borderRadius:8, padding:"10px 11px", fontSize:14, fontFamily:"inherit", color:S.textPrimary, marginBottom:8 }}/>
-            <select value={taskArea} onChange={e=>setTaskArea(e.target.value)} style={{ width:"100%", background:S.surface, border:`0.5px solid ${S.borderMed}`, borderRadius:8, padding:"9px 10px", fontSize:12, fontFamily:"inherit", color:S.textPrimary, marginBottom:8 }}>
-              {AREAS.map(a=><option key={a.id} value={a.id}>{a.label}</option>)}
-            </select>
-            <div style={{ fontSize:11, color:S.textHint, marginBottom:6 }}>Due</div>
+            <div style={{ fontSize:11, color:S.textHint, marginBottom:6 }}>Life area</div>
+            <AreaPicker theme={S} value={taskArea} onChange={setTaskArea}/>
+            <div style={{ fontSize:11, color:S.textHint, margin:"12px 0 6px" }}>Due</div>
             <div style={{ display:"flex", gap:6, marginBottom:10, flexWrap:"wrap" }}>
               {[["today","Today"],["tomorrow","Tomorrow"],["week","End of week"],["date","Pick date"]].map(([val,lbl])=>(
                 <div key={val} onClick={()=>setTaskDue(val)} style={{ padding:"5px 11px", borderRadius:20, fontSize:12, border:`1px solid ${taskDue===val?S.blue:S.borderMed}`, color:taskDue===val?S.blue:S.textSecondary, background:taskDue===val?S.blueBg:S.surface, cursor:"pointer", userSelect:"none" }}>{lbl}</div>
@@ -289,7 +272,7 @@ export default function HabitsScreen({ theme, onOpenSettings }) {
             <div key={t.id} style={{ background:S.card, border:`0.5px solid ${S.border}`, borderRadius:10, margin:"0 16px 7px", opacity:0.6 }}>
               <div style={{ display:"flex", alignItems:"center", gap:11, padding:"10px 13px" }}>
                 <div onClick={()=>handleUncompleteTask(t.id)} style={{ width:20, height:20, borderRadius:5, background:S.blue, border:`1.5px solid ${S.blue}`, display:"flex", alignItems:"center", justifyContent:"center", cursor:"pointer", flexShrink:0 }}>
-                  <span style={{ color:"white", fontSize:11 }}>✓</span>
+                  <Icon name="check" size={13} color={S.card} width={3}/>
                 </div>
                 <div style={{ flex:1, fontSize:13, color:S.textHint, textDecoration:"line-through" }}>{t.name}</div>
               </div>
