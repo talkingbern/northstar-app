@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 export JAVA_HOME="$HOME/Android/jdk-21" ANDROID_HOME="$HOME/Android/Sdk"
 export PATH="$HOME/Android/node-22/bin:$JAVA_HOME/bin:$PATH"
 npx vite build
-rm -f dist/northstar.apk # the website's download must not end up inside the app
+rm -rf dist/northstar.apk dist/install # the website's download page must not end up inside the app
 npx cap sync android
 if [ ! -f "$HOME/northstar-signing-key/key.properties" ]; then
   echo "Signing key not found in ~/northstar-signing-key. Put it back before building." >&2
