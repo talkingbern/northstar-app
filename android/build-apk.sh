@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 export JAVA_HOME="$HOME/Android/jdk-21" ANDROID_HOME="$HOME/Android/Sdk"
 export PATH="$HOME/Android/node-22/bin:$JAVA_HOME/bin:$PATH"
 npx vite build
+rm -f dist/northstar.apk # the website's download must not end up inside the app
 npx cap sync android
 if [ ! -f "$HOME/northstar-signing-key/key.properties" ]; then
   echo "Signing key not found in ~/northstar-signing-key. Put it back before building." >&2
@@ -14,4 +15,5 @@ if [ ! -f "$HOME/northstar-signing-key/key.properties" ]; then
 fi
 cd android
 sh ./gradlew assembleRelease
-echo "Done: android/app/build/outputs/apk/release/app-release.apk"
+cp app/build/outputs/apk/release/app-release.apk ../public/northstar.apk
+echo "Done: public/northstar.apk. Commit and push it to update the download link."
