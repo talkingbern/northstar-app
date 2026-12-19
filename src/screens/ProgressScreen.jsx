@@ -303,8 +303,12 @@ export default function ProgressScreen({ theme }) {
         {dayStats.habits.map(h => <div key={h.id}>{row(h.done, h.name)}</div>)}
 
         {sectionLabel("Tasks")}
-        {dayStats.tasks.length === 0 && <div style={{ fontSize: 13, color: S.textHint, padding: "6px 0" }}>No tasks due this day.</div>}
+        {dayStats.tasks.length + dayStats.repeats.length === 0 && <div style={{ fontSize: 13, color: S.textHint, padding: "6px 0" }}>No tasks due this day.</div>}
         {dayStats.tasks.map(t => <div key={t.id}>{row(t.done, t.name, t.done && t.completedAt !== selDate ? "done early" : !t.done && selDate < todayStr ? "missed" : "")}</div>)}
+
+        {dayStats.repeats.map(({ habit, done, missed, period }) => Array.from({ length: done + missed }, (_, i) => (
+          <div key={`${habit.id}-${i}`}>{row(i < done, habit.name, i < done ? `${period}ly habit` : `missed that ${period}`)}</div>
+        )))}
 
         {sectionLabel("Notes")}
         {dayNotes.map(nt => (

@@ -102,12 +102,15 @@ export function AreaPicker({ theme:S, value, onChange }) {
   );
 }
 
-// How often a habit applies. value = { freq, days }
+// How often a habit applies. value = { freq, days, count, period }
 export function SchedulePicker({ theme:S, value, onChange }) {
-  const days = value.days || [];
+  const days = value.days || [], count = value.count || 3, period = value.period || "week";
+  const step = (dir, icon) => (
+    <button type="button" aria-label={dir < 0 ? "Fewer times" : "More times"} disabled={count + dir < 1 || count + dir > 31} onClick={() => onChange({ ...value, count:count + dir, period })} style={{ width:40, height:40, borderRadius:8, border:`1px solid ${S.borderMed}`, background:S.surface, color:S.textPrimary, display:"flex", alignItems:"center", justifyContent:"center", cursor:"pointer", opacity:count + dir < 1 || count + dir > 31 ? 0.35 : 1 }}><Icon name={icon}/></button>
+  );
   return (
     <div>
-      <Segmented theme={S} value={value.freq} onChange={freq => onChange({ ...value, freq })} options={[["daily","Every day"],["days","Certain days"]]}/>
+      <Segmented theme={S} value={value.freq} onChange={freq => onChange({ ...value, freq, count, period })} options={[["daily","Every day"],["days","Certain days"],["count","X times"]]}/>
       {value.freq === "days" && (
         <div style={{ display:"flex", gap:5, marginTop:8 }}>
           {["S","M","T","W","T","F","S"].map((l, i) => {
@@ -116,22 +119,31 @@ export function SchedulePicker({ theme:S, value, onChange }) {
           })}
         </div>
       )}
+      {value.freq === "count" && (<>
+        <div style={{ display:"flex", alignItems:"center", gap:8, marginTop:8 }}>
+          {step(-1, "minus")}
+          <div style={{ minWidth:26, textAlign:"center", fontSize:18, fontWeight:600, color:S.textPrimary }}>{count}</div>
+          {step(1, "plus")}
+          <Segmented theme={S} value={period} onChange={p => onChange({ ...value, count, period:p })} options={[["week","a week"],["month","a month"]]} style={{ flex:1 }}/>
+        </div>
+        <div style={{ fontSize:12, color:S.textSecondary, marginTop:8, lineHeight:1.5 }}>Any days you like. It shows under Tasks with {count === 1 ? "one checkbox" : `${count} checkboxes`}, and starts fresh {period === "week" ? "every Sunday" : "on the 1st"}.</div>
+      </>)}
     </div>
   );
 }
 
-// Add / edit a habit. Used in Settings and Onboarding. onSubmit gets { name, area, freq, days }
+// Add / edit a habit. Used in Settings and Onboarding. onSubmit gets { name, area, ...schedule }
 export function HabitForm({ theme:S, initial, submitLabel, onSubmit, onCancel }) {
   const [name, setName] = useState(initial?.name || "");
   const [area, setArea] = useState(initial?.area || "health");
-  const [schedule, setSchedule] = useState({ freq:initial?.freq || "daily", days:initial?.days || [] });
+  const [schedule, setSchedule] = useState({ freq:initial?.freq || "daily", days:initial?.days || [], count:initial?.count || 3, period:initial?.period || "week" });
   const noDays = schedule.freq === "days" && schedule.days.length === 0;
   const ready = name.trim() && !noDays;
 
   function submit() {
     if (!ready) return;
     onSubmit({ name:name.trim(), area, ...schedule });
-    if (!initial) { setName(""); setSchedule({ freq:"daily", days:[] }); }
+    if (!initial) { setName(""); setSchedule({ freq:"daily", days:[], count:3, period:"week" }); }
   }
   const label = t => <div style={{ fontSize:11, color:S.textSecondary, margin:"12px 0 6px" }}>{t}</div>;
 

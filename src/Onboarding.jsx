@@ -218,7 +218,7 @@ export default function Onboarding({ onComplete }) {
       </div>
       <ProgressDots step={3} total={TOTAL_STEPS} accent="#97C459"/>
       <h2 style={{ fontSize:20, fontWeight:600, color:"#EEEDE8", marginBottom:6 }}>Choose your habits</h2>
-      <p style={{ fontSize:13, color:"#A8A7A2", marginBottom:4, lineHeight:1.5 }}>Every day, or only on the days you choose. Start small: a few you keep beat ten you drop.</p>
+      <p style={{ fontSize:13, color:"#A8A7A2", marginBottom:4, lineHeight:1.5 }}>Every day, on certain days, or a few times a week. Start small: a few you keep beat ten you drop.</p>
       <p style={{ fontSize:12, color:"#97C459", marginBottom:16, fontWeight:500 }}>{count} selected</p>
       {HABIT_SUGGESTIONS.map(h => {
         const schedule = picked[h.name], isOpen = schedule && editingName === h.name;

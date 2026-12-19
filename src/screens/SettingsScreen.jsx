@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { getHabits, addHabit, updateHabit, deleteHabit, getStreak, describeSchedule, getUser, setUser, getVision, saveVision } from "../store";
+import { getHabits, addHabit, updateHabit, deleteHabit, streakText, describeSchedule, getUser, setUser, getVision, saveVision } from "../store";
 import NorthstarLogo from "../NorthstarLogo";
 import { VISION_AREAS as AREAS, areaColor, areaLabel } from "../areas";
 import { AreaBadge, HabitForm, Icon, IconButton } from "../ui";
@@ -131,14 +131,14 @@ export default function SettingsScreen({ theme, onBack }) {
         </div>
         {habits.length===0&&<div style={{ padding:"16px 14px", fontSize:13, color:S.textHint, textAlign:"center" }}>No habits yet — add your first one.</div>}
         {habits.map((h,i) => {
-          const isEditing = editingId===h.id, streak = getStreak(h);
+          const isEditing = editingId===h.id, streak = streakText(h);
           return (
             <div key={h.id} style={{ padding:"9px 8px 9px 14px", borderBottom:i<habits.length-1?`0.5px solid ${S.border}`:"none" }}>
               <div style={{ display:"flex", alignItems:"center", gap:12 }}>
                 <div style={{ width:8, height:8, borderRadius:"50%", background:areaColor(h.area, S), flexShrink:0 }}/>
                 <div style={{ flex:1, minWidth:0 }}>
                   <div style={{ fontSize:14, fontWeight:500, color:S.textPrimary }}>{h.name}</div>
-                  <div style={{ fontSize:11, color:S.textHint, marginTop:1 }}>{areaLabel(h.area)} · {describeSchedule(h)}{streak>0?` · ${streak} day streak`:""}</div>
+                  <div style={{ fontSize:11, color:S.textHint, marginTop:1 }}>{areaLabel(h.area)} · {describeSchedule(h)}{streak && ` · ${streak}`}</div>
                 </div>
                 <div style={{ display:"flex" }}>
                   <IconButton icon={isEditing?"x":"pencil"} label={isEditing?"Stop editing":`Edit ${h.name}`} color={S.textSecondary} onClick={()=>{ setEditingId(isEditing?null:h.id); setShowAddHabit(false); }}/>

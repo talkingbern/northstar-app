@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
 import {
   getHabits, getTasks, addTask, deleteTask, completeTask, uncompleteTask, postponeTask,
-  toggleHabitForDay, getHabitLog, today, addDays, parseDate, isHabitScheduled, getDayStats, getStreak, checkAndAddCelebration
+  toggleHabitForDay, getHabitLog, today, addDays, parseDate, isHabitScheduled, getDayStats, getStreak, streakText, checkAndAddCelebration,
+  addTick, removeTick, getPeriodStatus, timesText
 } from "../store";
 import NorthstarLogo from "../NorthstarLogo";
 import { areaColor as colorOf, areaLabel } from "../areas";
@@ -20,6 +21,7 @@ export default function HabitsScreen({ theme, onOpenSettings }) {
   const [taskDate, setTaskDate]       = useState("");
   const [postponeId, setPostponeId]   = useState(null);
   const [showUpcoming, setShowUpcoming] = useState(true);
+  const [openRepeat, setOpenRepeat] = useState(null); // habit id whose checkboxes are showing
   const [celebration, setCelebration] = useState(null);
   const [shareVisible, setShareVisible] = useState(false);
 
@@ -80,7 +82,9 @@ export default function HabitsScreen({ theme, onOpenSettings }) {
   const dueToday      = tasks.filter(t => !t.done && t.due === todayStr);
   const upcoming      = tasks.filter(t => !t.done && t.due > todayStr).sort((a,b)=>a.due.localeCompare(b.due));
   const completedToday = tasks.filter(t => t.done && t.completedAt === todayStr);
-  const openNow       = overdue.length + dueToday.length;
+  // "N times per period" habits, unfinished ones first
+  const repeating     = habits.filter(h => h.freq === "count").map(h => ({ ...h, ...getPeriodStatus(h) })).sort((a,b) => a.complete - b.complete);
+  const openNow       = overdue.length + dueToday.length + repeating.filter(h => !h.complete).length;
   const stats = getDayStats(todayStr); // same numbers as the Progress screen
   const { total, done } = stats, pct = stats.pct ?? 0;
   const S = theme;
@@ -109,6 +113,37 @@ export default function HabitsScreen({ theme, onOpenSettings }) {
               <div key={l} onClick={()=>handlePostpone(t.id,d)} style={{ padding:"5px 11px", borderRadius:20, fontSize:12, border:`1px solid ${S.borderMed}`, color:S.textSecondary, background:S.surface, cursor:"pointer" }}>{l}</div>
             ))}
             <input type="date" min={todayStr} onChange={e=>handlePostpone(t.id,e.target.value)} style={{ background:S.surface, border:`0.5px solid ${S.borderMed}`, borderRadius:8, padding:"4px 8px", fontSize:12, color:S.textPrimary, fontFamily:"inherit" }}/>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  function repeatRow(h) {
+    const color = areaColor(h.area), isOpen = openRepeat === h.id, streak = streakText(h);
+    const boxes = Array.from({ length:Math.max(h.count, h.ticks.length) }, (_, i) => h.ticks[i]);
+    return (
+      <div key={h.id} style={{ background:S.card, border:`0.5px solid ${S.border}`, borderLeft:`3px solid ${color}`, borderRadius:10, margin:"0 16px 7px" }}>
+        <button onClick={()=>setOpenRepeat(isOpen?null:h.id)} aria-expanded={isOpen} style={{ width:"100%", display:"flex", alignItems:"center", gap:11, padding:"11px 13px", background:"none", border:"none", cursor:"pointer", textAlign:"left" }}>
+          <Icon name={h.complete?"check":"repeat"} size={19} color={color} width={h.complete?3:2}/>
+          <div style={{ flex:1, minWidth:0 }}>
+            <div style={{ fontSize:14, color:h.complete?S.textHint:S.textPrimary, textDecoration:h.complete?"line-through":"none" }}>{h.name}, {timesText(h)}</div>
+            <div style={{ fontSize:11, marginTop:3, display:"flex", gap:6, alignItems:"center", flexWrap:"wrap", color:S.textHint }}>
+              <span style={{ fontSize:10, padding:"1px 6px", borderRadius:20, background:S.surface, color:S.textSecondary }}>{areaLabel(h.area)}</span>
+              {streak && <span>{streak}</span>}
+            </div>
+          </div>
+          <span style={{ fontSize:13, fontWeight:500, color:h.complete?color:S.textSecondary }}>{h.ticks.length}/{h.count}</span>
+          <span style={{ color:S.textHint, transform:isOpen?"rotate(180deg)":"none", transition:"transform 0.2s" }}><Icon name="down"/></span>
+        </button>
+        {isOpen && (
+          <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill, minmax(92px, 1fr))", gap:7, padding:"2px 13px 13px" }}>
+            {boxes.map((date, i) => (
+              <button key={i} role="checkbox" aria-checked={!!date} aria-label={`${h.name} ${i+1}`} onClick={()=>{ if (date) removeTick(h.id, date); else addTick(h.id); reload(); }} style={{ display:"flex", alignItems:"center", gap:8, minHeight:42, padding:"0 10px", borderRadius:9, border:`1px solid ${date?color:S.borderMed}`, background:date?`${color}26`:S.surface, cursor:"pointer", fontSize:12, color:date?S.textPrimary:S.textHint, whiteSpace:"nowrap" }}>
+                <span style={{ width:18, height:18, borderRadius:5, border:`1.5px solid ${date?color:S.borderMed}`, background:date?color:"transparent", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>{date && <Icon name="check" size={12} color={S.card} width={3.5}/>}</span>
+                {date ? niceDate(date) : i+1}
+              </button>
+            ))}
           </div>
         )}
       </div>
@@ -209,7 +244,7 @@ export default function HabitsScreen({ theme, onOpenSettings }) {
           </div>
         )}
         {habits.length > 0 && todayHabits.length === 0 && (
-          <div style={{ margin:"0 16px 8px", background:S.surface, borderRadius:10, padding:"14px 16px", fontSize:13, color:S.textSecondary }}>Nothing scheduled today. Rest day.</div>
+          <div style={{ margin:"0 16px 8px", background:S.surface, borderRadius:10, padding:"14px 16px", fontSize:13, color:S.textSecondary }}>{habits.every(h=>h.freq==="count")?"Your habits are all a few times a week or month. Find them under Tasks.":"Nothing scheduled today. Rest day."}</div>
         )}
         {todayHabits.map(h => {
           const color = areaColor(h.area);
@@ -224,7 +259,7 @@ export default function HabitsScreen({ theme, onOpenSettings }) {
                   <div style={{ fontSize:14, fontWeight:500, color:isDone?S.textHint:S.textPrimary, textDecoration:isDone?"line-through":"none" }}>{h.name}</div>
                   <div style={{ display:"flex", gap:8, marginTop:3, alignItems:"center" }}>
                     <span style={{ fontSize:10, padding:"2px 7px", borderRadius:20, background:S.surface, color:S.textSecondary }}>{areaLabel(h.area)}</span>
-                    {getStreak(h)>0 && <span style={{ fontSize:11, color:S.textHint }}>{getStreak(h)} day streak</span>}
+                    {streakText(h) && <span style={{ fontSize:11, color:S.textHint }}>{streakText(h)}</span>}
                   </div>
                 </div>
               </div>
@@ -260,6 +295,8 @@ export default function HabitsScreen({ theme, onOpenSettings }) {
 
         {overdue.length>0 && (<>{label("Overdue")}{overdue.map(t=>taskRow(t,"overdue"))}</>)}
         {dueToday.length>0 && (<>{overdue.length>0 && label("Due today")}{dueToday.map(t=>taskRow(t,"today"))}</>)}
+
+        {repeating.length>0 && (<>{label("Repeating")}{repeating.map(repeatRow)}</>)}
 
         {upcoming.length>0 && (<>
           {label(`Upcoming (${upcoming.length})`, <button onClick={()=>setShowUpcoming(v=>!v)} style={{ fontSize:12, color:S.textSecondary, background:"none", border:"none", cursor:"pointer", fontFamily:"inherit" }}>{showUpcoming?"Hide":"Show"}</button>)}
