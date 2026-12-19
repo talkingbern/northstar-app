@@ -4,7 +4,6 @@
 export default function NorthstarLogo({ size = 32, color = "#3B6D11", darkColor = "#97C459", isDark = false }) {
   const c = isDark ? darkColor : color;
   const s = size;
-  const cx = s / 2, cy = s / 2;
 
   return (
     <svg width={s} height={s} viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
