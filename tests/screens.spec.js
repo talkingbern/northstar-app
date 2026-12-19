@@ -88,6 +88,13 @@ test('a habit shows the goal it is for, on Habits and Tasks', async ({ open }) =
   await button(p, '←').click(); await expect(p.getByText('For: Run 5 km')).toBeVisible(); await button(p, /^Tasks/).click(); await expect(p.getByText('For: Run a half-marathon')).toBeVisible()
 })
 
+test('inside the Android app, every change reaches the widget', async ({ open, page }) => {
+  await page.addInitScript(() => { window.sent = []; window.Capacitor = { isNativePlatform: () => true, nativePromise: async (...a) => { window.sent.push(a) } } })
+  const p = await open(), last = () => p.evaluate(() => { const [plugin, method, o] = window.sent.at(-1) || []; return o && [plugin, method, JSON.parse(o.data).habits.map(h => h.done)] })
+  await expect.poll(last).toEqual(['Widget', 'update', [false, false]]); await p.getByText('Exercise').click(); await expect.poll(last).toEqual(['Widget', 'update', [true, false]])
+  await button(p, /Edit in Settings/).click(); await expect(button(p, 'Save backup')).toHaveCount(0); await expect(button(p, 'Copy as text')).toBeVisible()
+})
+
 test('settings: save a backup, lose everything, restore it', async ({ open }) => {
   const p = await open(); await p.evaluate(() => { navigator.canShare = () => false }); await button(p, /Edit in Settings/).click()
   const [file] = await Promise.all([p.waitForEvent('download'), button(p, 'Save backup').click()]); expect(file.suggestedFilename()).toBe(`northstar-backup-${ago(0)}.json`)

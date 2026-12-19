@@ -2,6 +2,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import * as s from '../src/store'
 import { QUOTES, THEMES, quoteForDay, videosForDay } from '../src/quotes'
+import { widgetData } from '../src/widget'
 import { makeBackup, readBackup, restoreBackup } from '../src/backup'
 
 const go = (date, hour = 10) => { const d = s.parseDate(date); d.setHours(hour); vi.setSystemTime(d) }
@@ -87,6 +88,14 @@ describe('the goal behind a habit', () => {
     pick(''); expect(why()).toBe('')
     s.saveGoals({ health: { '1yr': [{ text: 'Half-marathon' }], '6mo': [{ text: '5 km' }] } }); pick(undefined); expect(why()).toBe('')
     pick('5 km'); expect(why()).toBe('5 km'); s.saveGoals({ health: { '1yr': [{ text: 'Half-marathon' }] } }); expect(why()).toBe('')
+  })
+})
+
+describe('Android widget', () => {
+  it('gets habits with their days and ticks, without weekly-count habits', () => {
+    go('2026-12-18'); const a = s.addHabit({ name: 'Run', area: 'health' }); s.addHabit({ name: 'Read', area: 'hobbies', freq: 'days', days: [1, 3] }); s.addHabit({ name: 'Gym', area: 'health', freq: 'count', count: 2, period: 'week' })
+    s.toggleHabitForDay(a.id, '2026-12-18', true)
+    expect(widgetData()).toEqual({ date: '2026-12-18', dark: true, habits: [{ name: 'Run', color: '#97C459', days: [0, 1, 2, 3, 4, 5, 6], done: true }, { name: 'Read', color: '#EF9F27', days: [1, 3], done: false }] })
   })
 })
 

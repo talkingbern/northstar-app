@@ -2,6 +2,7 @@ import { useState } from "react";
 import { makeBackup, readBackup, restoreBackup, saveBackupFile } from "../backup";
 import { parseDate } from "../store";
 import { Sheet } from "../ui";
+import { isAndroidApp } from "../widget";
 
 export default function BackupCard({ theme:S }) {
   const [message, setMessage] = useState("");
@@ -20,7 +21,7 @@ export default function BackupCard({ theme:S }) {
   }
   async function copy() {
     try { await navigator.clipboard.writeText(makeBackup()); setMessage("Copied. Paste it somewhere safe, like a note or an email to yourself."); }
-    catch { setMessage("Copying didn't work here. Use Save backup instead."); }
+    catch { setMessage(isAndroidApp() ? "Copying didn't work. Please try again." : "Copying didn't work here. Use Save backup instead."); }
   }
   function restore() {
     try { restoreBackup(found); window.location.reload(); } catch (e) { setError(e.message); setFound(null); }
@@ -35,7 +36,8 @@ export default function BackupCard({ theme:S }) {
     <div style={{ background:S.card, border:`0.5px solid ${S.border}`, borderRadius:12, margin:"0 16px", padding:14 }}>
       <div style={{ fontSize:12, color:S.textSecondary, lineHeight:1.5, marginBottom:12 }}>Your data lives only on this phone. Save a backup now and then, and before you change phones.</div>
       <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
-        <button onClick={async () => { if (await saveBackupFile()) setMessage("Backup saved."); }} style={{ ...main, flex:"1 1 130px" }}>Save backup</button>
+        {/* Saving a file doesn't work inside the Android app, so it only offers copying */}
+        {!isAndroidApp() && <button onClick={async () => { if (await saveBackupFile()) setMessage("Backup saved."); }} style={{ ...main, flex:"1 1 130px" }}>Save backup</button>}
         <button onClick={copy} style={plain}>Copy as text</button>
         <button onClick={() => { setRestoring(true); setMessage(""); }} style={plain}>Restore</button>
       </div>

@@ -27,8 +27,11 @@ function load(key, fallback) {
   try { const r = localStorage.getItem(key); return (r === null ? null : JSON.parse(r)) ?? fallback; }
   catch { return fallback; }
 }
+let onSave = null; // told about every save, so the Android widget stays up to date
+export function setOnSave(fn) { onSave = fn; }
 function save(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch(e) { console.warn('Storage error:', e); }
+  onSave?.();
 }
 function getNextId() { const c = load(KEYS.nextId, 1); save(KEYS.nextId, c + 1); return c; }
 
