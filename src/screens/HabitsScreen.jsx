@@ -2,18 +2,17 @@ import { useState, useEffect } from "react";
 import {
   getHabits, getTasks, addTask, deleteTask, completeTask, uncompleteTask, postponeTask,
   toggleHabitForDay, getHabitLog, today, addDays, parseDate, isHabitScheduled, getDayStats, getStreak, streakText, checkAndAddCelebration,
-  addTick, removeTick, getPeriodStatus, timesText
+  getVisionOfTheDay, hideVisionCardToday, addTick, removeTick, getPeriodStatus, timesText
 } from "../store";
 import NorthstarLogo from "../NorthstarLogo";
-import { areaColor as colorOf, areaLabel } from "../areas";
+import { VISION_AREAS, areaColor as colorOf, areaLabel } from "../areas";
 import { AreaPicker, Icon, IconButton, Segmented } from "../ui";
 import useSwipe from "../useSwipe";
 
-export default function HabitsScreen({ theme, onOpenSettings }) {
+export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, pane, setPane }) {
   const [habits, setHabits]           = useState(getHabits);
   const [tasks, setTasks]             = useState(getTasks);
   const [habitLog, setHabitLog]       = useState(getHabitLog);
-  const [pane, setPane]               = useState("habits"); // habits | tasks
   const [showTaskForm, setShowTaskForm] = useState(false);
   const [taskName, setTaskName]       = useState("");
   const [taskArea, setTaskArea]       = useState("health");
@@ -30,7 +29,8 @@ export default function HabitsScreen({ theme, onOpenSettings }) {
   const dayName = dateObj.toLocaleDateString("en-US", { weekday:"long" });
   const dateLabel = dateObj.toLocaleDateString("en-US", { month:"long", day:"numeric" });
 
-  function reload() { setHabits(getHabits()); setTasks(getTasks()); setHabitLog(getHabitLog()); }
+  const [vision, setVision] = useState(() => getVisionOfTheDay(VISION_AREAS.map(a => a.id)));
+  function reload() { setVision(getVisionOfTheDay(VISION_AREAS.map(a => a.id))); setHabits(getHabits()); setTasks(getTasks()); setHabitLog(getHabitLog()); }
   // Refresh when the app is reopened, so a new day starts fresh
   useEffect(() => {
     const onShow = () => { if (!document.hidden) reload(); };
@@ -228,6 +228,17 @@ export default function HabitsScreen({ theme, onOpenSettings }) {
           <div style={{ height:7, borderRadius:4, background:S.accent, width:`${pct}%`, transition:"width 0.35s" }}/>
         </div>
       </div>
+
+      {/* One vision statement a day */}
+      {vision && (
+        <div style={{ display:"flex", alignItems:"flex-start", margin:"14px 16px 0", background:S.card, border:`0.5px solid ${S.borderMed}`, borderRadius:12 }}>
+          <button onClick={onOpenVision} style={{ flex:1, minWidth:0, textAlign:"left", background:"none", border:"none", cursor:"pointer", padding:"12px 0 13px 14px" }}>
+            <div style={{ display:"flex", alignItems:"center", gap:6, fontSize:11, fontWeight:500, color:areaColor(vision.areaId), marginBottom:5 }}><Icon name={vision.areaId} size={14}/>Your 4-year vision: {areaLabel(vision.areaId)}</div>
+            <div style={{ fontSize:14, color:S.textPrimary, lineHeight:1.5, display:"-webkit-box", WebkitLineClamp:3, WebkitBoxOrient:"vertical", overflow:"hidden" }}>{vision.text}</div>
+          </button>
+          <IconButton icon="x" label="Hide for today" size={14} color={S.textHint} onClick={()=>{ hideVisionCardToday(); setVision(null); }}/>
+        </div>
+      )}
 
       {/* Habits / Tasks switch (also swipeable) */}
       <Segmented theme={S} value={pane} onChange={setPane} style={{ margin:"14px 16px 2px" }} options={[

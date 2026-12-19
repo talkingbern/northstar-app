@@ -1,7 +1,6 @@
 import { useState, useEffect } from "react";
 import Onboarding from "./Onboarding";
 import VisionScreen from "./screens/VisionScreen";
-import GoalsScreen from "./screens/GoalsScreen";
 import HabitsScreen from "./screens/HabitsScreen";
 import ProgressScreen from "./screens/ProgressScreen";
 import InspirationScreen from "./screens/InspirationScreen";
@@ -9,34 +8,24 @@ import SettingsScreen from "./screens/SettingsScreen";
 import NorthstarLogo from "./NorthstarLogo";
 import { makeTheme } from "./theme";
 import {
-  isOnboarded, getThemePref, setThemePref, getUser,
+  isOnboarded, getThemePref, setThemePref, 
   getDueMessages, markMessageRead, shouldShowWeeklyCheckin,
-  addWeeklyCheckin, getVision, getOnboardingScore,
+  addWeeklyCheckin, getOnboardingScore,
   isTutorialDone, setTutorialDone
 } from "./store";
 
 const NAV = [
   { id:"vision",   label:"Vision",   icon:"vision"   },
-  { id:"goals",    label:"Goals",    icon:"goals"    },
   { id:"habits",   label:"Today",    icon:"today"    },
   { id:"progress", label:"Progress", icon:"progress" },
   { id:"inspire",  label:"Inspire",  icon:"inspire"  },
-];
-
-const VISION_AREAS = [
-  {id:"career",title:"Career & Finance"},
-  {id:"relationships",title:"Relationships"},
-  {id:"health",title:"Health & Fitness"},
-  {id:"family",title:"Family & Friends"},
-  {id:"hobbies",title:"Hobbies & Growth"},
-  {id:"lifestyle",title:"Lifestyle"},
 ];
 
 // Tutorial steps — each pointing to a screen and describing what to do
 const TUTORIAL_STEPS = [
   { screen:"habits",   title:"Check off your habits", body:"Tap the circle next to each habit to mark it done. Your streak grows every day you complete it.", anchor:"top" },
   { screen:"habits",   title:"Add a task",            body:"Tap '+ Add task' to add something you want to get done today, this week, or by a specific date.", anchor:"top" },
-  { screen:"goals",    title:"Your goal ladder",      body:"Tap any life area to expand it. Each area has a 4-year vision at the top and goals beneath it.", anchor:"top" },
+  { screen:"vision",   title:"Your goal ladder",      body:"Tap any life area to expand it. Each area has a 4-year vision at the top and goals beneath it.", anchor:"top" },
   { screen:"progress", title:"Track your progress",   body:"Your habit completion updates here in real time. Tap any habit row to see its full history.", anchor:"top" },
   { screen:"progress", title:"View your history",     body:"Tap 'View history' to see daily, weekly, and monthly breakdowns of everything you've completed.", anchor:"top" },
   { screen:"inspire",  title:"Star a quote",          body:"Tap ☆ on any quote to save it. Your starred quotes appear in a dedicated section below.", anchor:"top" },
@@ -46,7 +35,6 @@ const TUTORIAL_STEPS = [
 function NavIcon({ id, active, color }) {
   const icons = {
     vision:   <svg width="22" height="22" viewBox="0 0 100 100" fill="none"><ellipse cx="50" cy="50" rx="44" ry="28" stroke={color} strokeWidth="7" fill="none"/><circle cx="50" cy="50" r="14" fill={color} opacity="0.9"/></svg>,
-    goals:    <svg width="22" height="22" viewBox="0 0 100 100" fill="none"><circle cx="50" cy="50" r="42" stroke={color} strokeWidth="7" fill="none"/><circle cx="50" cy="50" r="26" stroke={color} strokeWidth="7" fill="none"/><circle cx="50" cy="50" r="8" fill={color}/></svg>,
     today:    <svg width="22" height="22" viewBox="0 0 100 100" fill="none"><rect x="12" y="12" width="76" height="76" rx="10" stroke={color} strokeWidth="7" fill="none"/><path d="M30 50 L44 64 L70 36" stroke={color} strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" fill="none"/></svg>,
     progress: <svg width="22" height="22" viewBox="0 0 100 100" fill="none"><path d="M10 80 L10 20" stroke={color} strokeWidth="7" strokeLinecap="round"/><path d="M10 80 L90 80" stroke={color} strokeWidth="7" strokeLinecap="round"/><path d="M20 65 L38 38 L56 52 L74 22 L88 28" stroke={color} strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" fill="none"/></svg>,
     inspire:  <svg width="22" height="22" viewBox="0 0 100 100" fill="none"><path d="M50 8 L54 44 L90 50 L54 56 L50 92 L46 56 L10 50 L46 44 Z" fill={color}/></svg>,
@@ -63,7 +51,8 @@ export default function App() {
   const [showCheckin, setShowCheckin]     = useState(false);
   const [checkinRating, setCheckinRating] = useState(null);
   const [checkinNote, setCheckinNote]     = useState("");
-  const [visionReminder, setVisionReminder] = useState(null);
+  const [visionPane, setVisionPane]       = useState("vision"); // vision | goals
+  const [todayPane, setTodayPane]         = useState("habits"); // habits | tasks
   const [tutorialStep, setTutorialStep]   = useState(null); // null = not showing
   const [showTutorial, setShowTutorial]   = useState(false);
 
@@ -76,14 +65,6 @@ export default function App() {
       const due = getDueMessages();
       if (due.length > 0) setDueMessage(due[0]);
       else if (shouldShowWeeklyCheckin()) setShowCheckin(true);
-      else {
-        const vision = getVision();
-        const filled = VISION_AREAS.filter(a => vision[a.id]?.length > 10);
-        if (filled.length > 0) {
-          const pick = filled[Math.floor(Math.random() * filled.length)];
-          setVisionReminder({ area: pick.title, text: vision[pick.id] });
-        }
-      }
       // Start tutorial if not done
       if (!isTutorialDone()) {
         setTutorialStep(0);
@@ -134,9 +115,8 @@ export default function App() {
   );
 
   const SCREENS = {
-    vision:   <VisionScreen   theme={T} navigate={setScreen} onOpenSettings={() => setShowSettings(true)}/>,
-    goals:    <GoalsScreen    theme={T} navigate={setScreen}/>,
-    habits:   <HabitsScreen   theme={T} navigate={setScreen} onOpenSettings={() => setShowSettings(true)}/>,
+    vision:   <VisionScreen   theme={T} pane={visionPane} setPane={setVisionPane} onOpenSettings={() => setShowSettings(true)}/>,
+    habits:   <HabitsScreen   theme={T} pane={todayPane} setPane={setTodayPane} onOpenVision={() => { setVisionPane("vision"); setScreen("vision"); }} onOpenSettings={() => setShowSettings(true)}/>,
     progress: <ProgressScreen theme={T} navigate={setScreen}/>,
     inspire:  <InspirationScreen theme={T} navigate={setScreen}/>,
   };
@@ -183,17 +163,6 @@ export default function App() {
               <button onClick={() => { if(checkinRating){ addWeeklyCheckin({rating:checkinRating,note:checkinNote}); setShowCheckin(false); }}} style={{ flex:1, padding:10, background:T.accent, color:T.accentBg, border:"none", borderRadius:8, fontSize:13, fontWeight:500, cursor:"pointer", fontFamily:"inherit" }}>Save check-in</button>
             </div>
           </div>
-        </div>
-      )}
-
-      {/* Vision reminder banner */}
-      {visionReminder && !dueMessage && !showCheckin && screen === "habits" && (
-        <div style={{ background:T.surface, borderBottom:`0.5px solid ${T.border}`, padding:"10px 16px", display:"flex", alignItems:"center", gap:10, justifyContent:"space-between" }}>
-          <div style={{ flex:1, minWidth:0 }}>
-            <div style={{ fontSize:10, fontWeight:500, textTransform:"uppercase", letterSpacing:"0.08em", color:T.accent, marginBottom:2 }}>Your {visionReminder.area} vision</div>
-            <div style={{ fontSize:12, color:T.textSecondary, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", fontStyle:"italic" }}>{visionReminder.text}</div>
-          </div>
-          <button onClick={() => setVisionReminder(null)} style={{ background:"none", border:"none", cursor:"pointer", color:T.textHint, fontSize:16, flexShrink:0 }}>✕</button>
         </div>
       )}
 

@@ -20,6 +20,7 @@ const KEYS = {
   milestones:     'ns_milestones',
   tutorialDone:   'ns_tutorial_done',
   videoSeen:      'ns_video_seen',
+  visionCardHidden: 'ns_vision_card_hidden',
 };
 
 function load(key, fallback) {
@@ -58,6 +59,17 @@ export function setThemePref(v) { save(KEYS.theme, v); }
 // ─── Vision ───────────────────────────────────────────────────────────────────
 export function getVision() { return load(KEYS.vision, {}); }
 export function saveVision(areaId, text) { const v = getVision(); v[areaId] = text; save(KEYS.vision, v); }
+
+// One vision statement per day, rotating through the areas that have one. null if hidden for today.
+export function getVisionOfTheDay(areaIds) {
+  if (load(KEYS.visionCardHidden, null) === today()) return null;
+  const vision = getVision();
+  const written = areaIds.filter(id => vision[id]?.trim());
+  if (!written.length) return null;
+  const areaId = written[dayNumber(today()) % written.length];
+  return { areaId, text: vision[areaId] };
+}
+export function hideVisionCardToday() { save(KEYS.visionCardHidden, today()); }
 
 // ─── Goals ────────────────────────────────────────────────────────────────────
 export function getGoals() { return load(KEYS.goals, {}); }
@@ -332,6 +344,11 @@ export function checkAndAddCelebration(habitId, streak) {
   return streak;
 }
 
+// How many life areas have at least one habit or open task
+export function getAreasInProgress() {
+  return new Set([...getHabits(), ...getTasks().filter(t => !t.done)].map(x => x.area)).size;
+}
+
 // ─── Onboarding completion score ──────────────────────────────────────────────
 export function getOnboardingScore() {
   const vision = getVision(), goals = getGoals(), habits = getHabits();
@@ -348,6 +365,8 @@ export function formatDate(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 export function parseDate(str) { const [y, m, d] = str.split('-').map(Number); return new Date(y, m - 1, d); }
+// Days since a fixed date. Used to rotate daily content.
+export function dayNumber(str) { const [y, m, d] = str.split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / 86400000); }
 export function addDays(str, n) { const d = parseDate(str); d.setDate(d.getDate() + n); return formatDate(d); }
 export function getDaysInRange(startDate, endDate) {
   const days = [], d = parseDate(startDate), end = parseDate(endDate);

@@ -179,7 +179,7 @@ export default function Onboarding({ onComplete }) {
     <p style={{ fontSize:13, color:"#A8A7A2", marginBottom:6, lineHeight:1.5 }}>For each life area, set one concrete target for this year.</p>
     <div style={{ background:"rgba(151,196,89,0.1)", border:"0.5px solid rgba(151,196,89,0.3)", borderRadius:10, padding:"10px 14px", marginBottom:16, display:"flex", gap:10 }}>
       <Icon name="bulb" size={17} color="#97C459"/>
-      <p style={{ fontSize:12, color:"#A8A7A2", lineHeight:1.5 }}>You can add <strong style={{color:"#97C459"}}>6-month</strong> and <strong style={{color:"#97C459"}}>custom timeframe goals</strong> anytime from the Goals screen.</p>
+      <p style={{ fontSize:12, color:"#A8A7A2", lineHeight:1.5 }}>You can add <strong style={{color:"#97C459"}}>6-month</strong> and <strong style={{color:"#97C459"}}>custom timeframe goals</strong> anytime on the Vision tab, under Goals.</p>
     </div>
     {AREAS.map(area => {
       const key = area.id + "_1yr";

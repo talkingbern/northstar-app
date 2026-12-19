@@ -1,15 +1,7 @@
-import { useState, useEffect } from "react";
-import { getGoals, saveGoals, getVision } from "../store";
-import NorthstarLogo from "../NorthstarLogo";
-
-const AREAS = [
-  { id:"career",        title:"Career & Finance",        icon:"💼", bg:"#1E3A08" },
-  { id:"relationships", title:"Intimate Relationships",  icon:"❤️", bg:"#3A0A1A" },
-  { id:"health",        title:"Health & Fitness",        icon:"🏃", bg:"#0A2A1A" },
-  { id:"family",        title:"Family & Friends",        icon:"👥", bg:"#0A1A3A" },
-  { id:"hobbies",       title:"Hobbies & Growth",        icon:"🎯", bg:"#2A1A05" },
-  { id:"lifestyle",     title:"Lifestyle & Environment", icon:"🏡", bg:"#1A0A2A" },
-];
+import { useState } from "react";
+import { saveGoals } from "../store";
+import { VISION_AREAS as AREAS } from "../areas";
+import { AreaBadge, Icon, IconButton } from "../ui";
 
 const PH = {
   "1yr":   { career:"e.g. Land a developer role earning €40k+", health:"e.g. Complete a half-marathon under 2 hours", hobbies:"e.g. Reach conversational Spanish", relationships:"e.g. Be in a committed relationship", family:"e.g. See family at least monthly", lifestyle:"e.g. Move into my own apartment" },
@@ -31,9 +23,8 @@ const TIERS = [
 ];
 const DOT_COLORS = { "1yr":"accent", "6mo":"blue", "custom":"amber" };
 
-export default function GoalsScreen({ theme }) {
-  const [goals, setGoals]       = useState({});
-  const [visions, setVisions]   = useState({});
+// The Goals side of the Vision screen
+export default function GoalsPane({ theme, goals, setGoals, visions, totalGoals, areasInProgress }) {
   const [openArea, setOpenArea] = useState(null);
   const [openForms, setOpenForms] = useState({});
   const [inputs, setInputs]     = useState({});
@@ -41,8 +32,6 @@ export default function GoalsScreen({ theme }) {
   const [customU, setCustomU]   = useState({});
   const [activeTip, setActiveTip] = useState(null);
   const S = theme;
-
-  useEffect(() => { setGoals(getGoals()); setVisions(getVision()); }, []);
 
   function getAreaGoals(aId, tier) { return (goals[aId] || {})[tier] || []; }
   function persistGoals(next) { setGoals(next); saveGoals(next); }
@@ -63,27 +52,10 @@ export default function GoalsScreen({ theme }) {
     persistGoals(next);
   }
 
-  const totalGoals = Object.values(goals).reduce((s,a)=>s+Object.values(a).reduce((s2,arr)=>s2+arr.length,0),0);
-  const activeAreas = Object.values(goals).filter(a=>Object.values(a).some(arr=>arr.length>0)).length;
-
   return (
     <div>
-      <div style={{ background:S.card, borderBottom:`0.5px solid ${S.border}`, padding:"14px 20px 12px" }}>
-        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:4 }}>
-          <div style={{ display:"flex", alignItems:"center", gap:8 }}>
-            <NorthstarLogo size={18} isDark={S.isDark}/>
-            <span style={{ fontSize:11, fontWeight:500, letterSpacing:"0.12em", color:S.textHint, textTransform:"uppercase" }}>Northstar</span>
-          </div>
-          <button onClick={S.toggleTheme} style={{ display:"flex", alignItems:"center", gap:6, background:"transparent", border:`1.5px solid ${S.themeBtnBorder}`, borderRadius:20, padding:"5px 12px", fontSize:12, fontWeight:500, color:S.themeBtnText, cursor:"pointer" }}>
-            {S.isDark?"☀️ Light":"🌙 Dark"}
-          </button>
-        </div>
-        <h1 style={{ fontSize:22, fontWeight:500, color:S.textPrimary }}>My Goals</h1>
-        <p style={{ fontSize:13, color:S.textSecondary, marginTop:2 }}>Each life area is your 4-year destination</p>
-      </div>
-
-      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, margin:"14px 16px 0" }}>
-        {[{num:totalGoals,lbl:"Goals set"},{num:activeAreas,lbl:"Areas active"}].map(s=>(
+      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, margin:"0 16px" }}>
+        {[{num:totalGoals,lbl:"Goals set"},{num:`${areasInProgress} of 6`,lbl:"Areas in progress"}].map(s=>(
           <div key={s.lbl} style={{ background:S.surface, borderRadius:8, padding:"12px 14px" }}>
             <div style={{ fontSize:22, fontWeight:500, color:S.textPrimary }}>{s.num}</div>
             <div style={{ fontSize:12, color:S.textSecondary, marginTop:1 }}>{s.lbl}</div>
@@ -101,7 +73,7 @@ export default function GoalsScreen({ theme }) {
         return (
           <div key={area.id} style={{ background:S.card, border:`0.5px solid ${isOpen?S.borderMed:S.border}`, borderRadius:12, margin:"0 16px 10px", overflow:"hidden" }}>
             <div onClick={() => setOpenArea(isOpen?null:area.id)} style={{ display:"flex", alignItems:"center", gap:11, padding:"13px 14px", cursor:"pointer", userSelect:"none" }}>
-              <div style={{ width:34, height:34, borderRadius:8, background:area.bg, display:"flex", alignItems:"center", justifyContent:"center", fontSize:17 }}>{area.icon}</div>
+              <AreaBadge area={area}/>
               <div style={{ flex:1, minWidth:0 }}>
                 <div style={{ fontSize:14, fontWeight:500, color:S.textPrimary }}>{area.title}</div>
                 <div style={{ display:"flex", gap:4, marginTop:5, flexWrap:"wrap", alignItems:"center" }}>
@@ -114,7 +86,7 @@ export default function GoalsScreen({ theme }) {
                   {totalInArea>0 && <span style={{ fontSize:10, color:S.textHint, marginLeft:2 }}>{totalInArea} goal{totalInArea!==1?"s":""}</span>}
                 </div>
               </div>
-              <span style={{ fontSize:15, color:S.textHint, transform:isOpen?"rotate(180deg)":"none", transition:"transform 0.22s", flexShrink:0 }}>⌄</span>
+              <span style={{ color:S.textHint, transform:isOpen?"rotate(180deg)":"none", transition:"transform 0.22s", flexShrink:0 }}><Icon name="down"/></span>
             </div>
 
             {isOpen && (
@@ -122,7 +94,7 @@ export default function GoalsScreen({ theme }) {
                 <div style={{ margin:"12px 14px 0", padding:"9px 11px", background:S.surface, borderLeft:`2px solid ${S.accent}`, borderRadius:"0 6px 6px 0" }}>
                   <div style={{ fontSize:10, fontWeight:500, textTransform:"uppercase", letterSpacing:"0.09em", color:S.accent, marginBottom:2 }}>4-year vision</div>
                   <p style={{ fontSize:12, color:S.textSecondary, fontStyle:"italic", lineHeight:1.5 }}>
-                    {visionText || "Complete your vision on the Vision screen to see it here."}
+                    {visionText || "Write your vision in Settings to see it here."}
                   </p>
                 </div>
 
@@ -142,8 +114,8 @@ export default function GoalsScreen({ theme }) {
                           {tierGoals.map((g,i) => (
                             <div key={i} style={{ background:S.surface, borderRadius:8, padding:"9px 11px", marginBottom:6, display:"flex", gap:9, alignItems:"flex-start" }}>
                               <div style={{ width:7, height:7, borderRadius:"50%", background:S[DOT_COLORS[tier.id]], flexShrink:0, marginTop:4 }}/>
-                              <div style={{ flex:1, fontSize:13, color:S.textPrimary, lineHeight:1.45 }}>{g.text}</div>
-                              <button onClick={() => delGoal(area.id,tier.id,i)} style={{ background:"none", border:"none", cursor:"pointer", color:S.textHint, fontSize:13, flexShrink:0 }}>✕</button>
+                              <div style={{ flex:1, fontSize:13, color:S.textPrimary, lineHeight:1.45 }}>{g.text}{tier.id==="custom" && g.label && <span style={{ color:S.textHint }}> · {g.label}</span>}</div>
+                              <IconButton icon="x" label="Delete goal" size={13} color={S.textHint} onClick={() => delGoal(area.id,tier.id,i)}/>
                             </div>
                           ))}
                           {!isFormOpen ? (
@@ -166,8 +138,8 @@ export default function GoalsScreen({ theme }) {
                                 <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:8 }}>
                                   <span style={{ fontSize:12, color:S.textSecondary }}>Time until goal:</span>
                                   <input type="number" min={1} max={120} defaultValue={3} onChange={e=>setCustomN(n=>({...n,[area.id]:e.target.value}))} style={{ width:52, background:S.card, border:`0.5px solid ${S.borderMed}`, borderRadius:6, padding:"5px 8px", fontSize:13, color:S.textPrimary, fontFamily:"inherit", textAlign:"center" }}/>
-                                  <select onChange={e=>setCustomU(u=>({...u,[area.id]:e.target.value}))} style={{ background:S.card, border:`0.5px solid ${S.borderMed}`, borderRadius:6, padding:"5px 8px", fontSize:12, color:S.textPrimary, fontFamily:"inherit" }}>
-                                    <option>weeks</option><option defaultValue>months</option><option>years</option>
+                                  <select value={customU[area.id]||"months"} onChange={e=>setCustomU(u=>({...u,[area.id]:e.target.value}))} style={{ background:S.card, border:`0.5px solid ${S.borderMed}`, borderRadius:6, padding:"5px 8px", fontSize:12, color:S.textPrimary, fontFamily:"inherit" }}>
+                                    <option>weeks</option><option>months</option><option>years</option>
                                   </select>
                                 </div>
                               )}
