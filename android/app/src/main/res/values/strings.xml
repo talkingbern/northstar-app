@@ -4,6 +4,7 @@
     <string name="title_activity_main">Northstar</string>
     <string name="package_name">com.northstar.app</string>
     <string name="custom_url_scheme">com.northstar.app</string>
-    <string name="widget_title">Today</string>
-    <string name="widget_description">Today\'s habits and how many are done</string>
+    <string name="widget_habits">Habits</string>
+    <string name="widget_tasks">Tasks</string>
+    <string name="widget_description">Today\'s habits and tasks</string>
 </resources>

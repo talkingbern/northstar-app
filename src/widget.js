@@ -1,16 +1,23 @@
-// widget.js — hands today's habits to the Android home screen widget. Does nothing in a browser.
-import { getHabits, getHabitLog, getThemePref, setOnSave, today } from "./store";
+// widget.js — hands today's habits and tasks to the Android home screen widget. Does nothing in a browser.
+import { getHabits, getHabitLog, getPeriodStatus, getTasks, getThemePref, setOnSave, today } from "./store";
 import { areaColor } from "./areas";
 
 export const isAndroidApp = () => window.Capacitor?.isNativePlatform?.() === true;
 
-// Sends each habit's days too, so the widget can move on to a new day without the app being opened.
-// "X times a week" habits are left out, like on the Habits side of Today.
+// Sends dates and weekdays along with everything, so the widget can move on to a new day without
+// the app being opened. Same split as the Today screen: "X times a week" habits are under Tasks.
 export function widgetData() {
-  const date = today(), log = getHabitLog()[date] || {}, isDark = getThemePref();
-  const habits = getHabits().filter(h => h.freq !== "count")
-    .map(h => ({ name: h.name, color: areaColor(h.area, { isDark, accent: "#97C459" }), days: h.freq === "days" ? h.days : [0, 1, 2, 3, 4, 5, 6], done: !!log[h.id] }));
-  return { date, dark: isDark, habits };
+  const date = today(), log = getHabitLog()[date] || {}, dark = getThemePref(), all = getHabits();
+  const color = x => areaColor(x.area, { isDark: dark, accent: dark ? "#97C459" : "#3B6D11" });
+  const habits = all.filter(h => h.freq !== "count")
+    .map(h => ({ name: h.name, color: color(h), days: h.freq === "days" ? h.days : [0, 1, 2, 3, 4, 5, 6], done: !!log[h.id] }));
+  const tasks = getTasks().filter(t => !t.done || t.completedAt === date).sort((a, b) => a.due.localeCompare(b.due))
+    .map(t => ({ name: t.name, color: color(t), due: t.due, done: !!t.done }));
+  const repeats = all.filter(h => h.freq === "count").map(h => {
+    const { end, ticks } = getPeriodStatus(h);
+    return { name: h.name, color: color(h), count: h.count, ticks: ticks.length, end };
+  });
+  return { date, dark, habits, tasks, repeats };
 }
 
 export function startWidget() {

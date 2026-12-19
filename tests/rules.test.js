@@ -92,10 +92,16 @@ describe('the goal behind a habit', () => {
 })
 
 describe('Android widget', () => {
-  it('gets habits with their days and ticks, without weekly-count habits', () => {
-    go('2026-12-18'); const a = s.addHabit({ name: 'Run', area: 'health' }); s.addHabit({ name: 'Read', area: 'hobbies', freq: 'days', days: [1, 3] }); s.addHabit({ name: 'Gym', area: 'health', freq: 'count', count: 2, period: 'week' })
-    s.toggleHabitForDay(a.id, '2026-12-18', true)
-    expect(widgetData()).toEqual({ date: '2026-12-18', dark: true, habits: [{ name: 'Run', color: '#97C459', days: [0, 1, 2, 3, 4, 5, 6], done: true }, { name: 'Read', color: '#EF9F27', days: [1, 3], done: false }] })
+  it('gets habits, tasks and weekly-count habits, with the dates it needs to roll over by itself', () => {
+    go('2026-12-18'); const a = s.addHabit({ name: 'Run', area: 'health' }); s.addHabit({ name: 'Read', area: 'hobbies', freq: 'days', days: [1, 3] }); const g = s.addHabit({ name: 'Gym', area: 'health', freq: 'count', count: 2, period: 'week' })
+    s.toggleHabitForDay(a.id, '2026-12-18', true); s.addTick(g.id)
+    s.addTask({ name: 'Later', area: 'career', due: '2026-12-20' }); const t = s.addTask({ name: 'Now', area: 'career', due: '2026-12-18' }); s.completeTask(t.id)
+    const green = '#97C459', blue = '#7AAEDF'
+    expect(widgetData()).toEqual({ date: '2026-12-18', dark: true,
+      habits: [{ name: 'Run', color: green, days: [0, 1, 2, 3, 4, 5, 6], done: true }, { name: 'Read', color: '#EF9F27', days: [1, 3], done: false }],
+      tasks: [{ name: 'Now', color: blue, due: '2026-12-18', done: true }, { name: 'Later', color: blue, due: '2026-12-20', done: false }],
+      repeats: [{ name: 'Gym', color: green, count: 2, ticks: 1, end: '2026-12-19' }] })
+    go('2026-12-19'); expect(widgetData().tasks.map(x => x.name)).toEqual(['Later'])
   })
 })
 
