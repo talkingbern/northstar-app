@@ -1,6 +1,7 @@
 // ui.jsx — shared building blocks (icons, pickers, habit form, slider)
 import { useState } from "react";
 import { AREAS, areaColor } from "./areas";
+import { getAreaGoals, getHabitGoal } from "./store";
 import NorthstarLogo from "./NorthstarLogo";
 
 const ICONS = {
@@ -132,18 +133,20 @@ export function SchedulePicker({ theme:S, value, onChange }) {
   );
 }
 
-// Add / edit a habit. Used in Settings and Onboarding. onSubmit gets { name, area, ...schedule }
+// Add / edit a habit. Used in Settings and Onboarding. onSubmit gets { name, area, goal, ...schedule }
 export function HabitForm({ theme:S, initial, submitLabel, onSubmit, onCancel }) {
   const [name, setName] = useState(initial?.name || "");
   const [area, setArea] = useState(initial?.area || "health");
   const [schedule, setSchedule] = useState({ freq:initial?.freq || "daily", days:initial?.days || [], count:initial?.count || 3, period:initial?.period || "week" });
+  const [goal, setGoal] = useState(initial?.goal); // undefined = not picked
+  const goals = getAreaGoals(area), chosenGoal = getHabitGoal({ area, goal });
   const noDays = schedule.freq === "days" && schedule.days.length === 0;
   const ready = name.trim() && !noDays;
 
   function submit() {
     if (!ready) return;
-    onSubmit({ name:name.trim(), area, ...schedule });
-    if (!initial) { setName(""); setSchedule({ freq:"daily", days:[], count:3, period:"week" }); }
+    onSubmit({ name:name.trim(), area, goal, ...schedule });
+    if (!initial) { setName(""); setGoal(undefined); setSchedule({ freq:"daily", days:[], count:3, period:"week" }); }
   }
   const label = t => <div style={{ fontSize:11, color:S.textSecondary, margin:"12px 0 6px" }}>{t}</div>;
 
@@ -151,7 +154,16 @@ export function HabitForm({ theme:S, initial, submitLabel, onSubmit, onCancel })
     <div>
       <input value={name} onChange={e => setName(e.target.value)} onKeyDown={e => e.key === "Enter" && submit()} placeholder="e.g. Practice guitar" aria-label="Habit name" style={{ width:"100%", background:S.surface, border:`0.5px solid ${S.borderMed}`, borderRadius:8, padding:"10px 11px", fontSize:16, color:S.textPrimary }}/>
       {label("Life area")}
-      <AreaPicker theme={S} value={area} onChange={setArea}/>
+      <AreaPicker theme={S} value={area} onChange={a => { if (a !== area) { setArea(a); setGoal(undefined); } }}/>
+      {goals.length > 0 && (<>
+        {label("Which goal is it for? (optional)")}
+        <div style={{ display:"flex", flexDirection:"column", gap:6 }}>
+          {[...goals, ""].map(g => {
+            const on = g === chosenGoal;
+            return <button key={g} type="button" aria-pressed={on} onClick={() => setGoal(g)} style={{ padding:"9px 11px", borderRadius:8, border:`1px solid ${on ? S.accent : S.borderMed}`, background:on ? S.accentBg : S.surface, color:on ? S.accent : S.textSecondary, fontSize:12, lineHeight:1.4, textAlign:"left", cursor:"pointer", overflowWrap:"anywhere" }}>{g || "No goal"}</button>;
+          })}
+        </div>
+      </>)}
       {label("How often")}
       <SchedulePicker theme={S} value={schedule} onChange={setSchedule}/>
       {noDays && <div style={{ fontSize:12, color:S.amber, marginTop:8 }}>Pick at least one day.</div>}

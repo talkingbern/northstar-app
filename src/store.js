@@ -89,6 +89,14 @@ export function hideVisionCardToday() { save(KEYS.visionCardHidden, today()); }
 // ─── Goals ────────────────────────────────────────────────────────────────────
 export function getGoals() { return load(KEYS.goals, {}); }
 export function saveGoals(goals) { save(KEYS.goals, goals); }
+export function getAreaGoals(area, goals = getGoals()) { return [...new Set(Object.values(goals[area] || {}).flat().map(g => g.text))]; }
+// The goal a habit serves: the one picked for it, or the area's only goal if none was picked.
+// habit.goal is the goal's text, or '' for "no goal". A deleted goal simply stops showing.
+export function getHabitGoal(habit, goals = getGoals()) {
+  const options = getAreaGoals(habit.area, goals);
+  if (habit.goal === undefined) return options.length === 1 ? options[0] : '';
+  return options.includes(habit.goal) ? habit.goal : '';
+}
 
 // ─── Habits ───────────────────────────────────────────────────────────────────
 // A habit has a schedule, one of:
@@ -114,16 +122,16 @@ export function getHabits() {
   if (changed) save(KEYS.habits, habits);
   return habits;
 }
-export function addHabit({ name, area, ...schedule }) {
+export function addHabit({ name, area, goal, ...schedule }) {
   const habits = getHabits();
-  const n = { name, area, ...cleanSchedule(schedule), id: getNextId(), createdAt: today() };
+  const n = { name, area, goal, ...cleanSchedule(schedule), id: getNextId(), createdAt: today() };
   habits.push(n); save(KEYS.habits, habits); return n;
 }
-export function updateHabit(id, { name, area, ...schedule }) {
+export function updateHabit(id, { name, area, goal, ...schedule }) {
   const habits = getHabits();
   const h = habits.find(x => x.id === id);
   if (!h) return;
-  h.name = name; h.area = area;
+  h.name = name; h.area = area; h.goal = goal;
   const prev = cleanSchedule(h), next = cleanSchedule(schedule);
   if (JSON.stringify(prev) !== JSON.stringify(next)) {
     const yesterday = addDays(today(), -1);

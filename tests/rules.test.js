@@ -80,6 +80,16 @@ describe('N times per period habits', () => {
   })
 })
 
+describe('the goal behind a habit', () => {
+  it('uses the only goal in the area until one is picked, and forgets deleted goals', () => {
+    go('2026-12-18'); const h = s.addHabit({ name: 'Run', area: 'health' }), why = () => s.getHabitGoal(habit(h.id)), pick = goal => s.updateHabit(h.id, { name: 'Run', area: 'health', goal, freq: 'daily' })
+    expect(why()).toBe(''); s.saveGoals({ health: { '1yr': [{ text: 'Half-marathon' }] }, career: { '1yr': [{ text: 'Job' }] } }); expect(why()).toBe('Half-marathon')
+    pick(''); expect(why()).toBe('')
+    s.saveGoals({ health: { '1yr': [{ text: 'Half-marathon' }], '6mo': [{ text: '5 km' }] } }); pick(undefined); expect(why()).toBe('')
+    pick('5 km'); expect(why()).toBe('5 km'); s.saveGoals({ health: { '1yr': [{ text: 'Half-marathon' }] } }); expect(why()).toBe('')
+  })
+})
+
 describe('tasks and notes', () => {
   it('shows overdue tasks today and a miss on the day they were due', () => {
     go('2026-12-01'); const t = s.addTask({ name: 'Essay', area: 'career', due: '2026-12-01' })

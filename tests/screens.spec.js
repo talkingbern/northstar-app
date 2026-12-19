@@ -81,6 +81,13 @@ test('settings: edit a habit in place', async ({ open }) => {
   expect((await saved(p, 'ns_habits'))[0]).toMatchObject({ id: 1, name: 'Run', freq: 'days', days: [1] })
 })
 
+test('a habit shows the goal it is for, on Habits and Tasks', async ({ open }) => {
+  const d = sampleData(); d.ns_goals.health = { '1yr': [{ text: 'Run a half-marathon', label: '1 year' }], '6mo': [{ text: 'Run 5 km', label: '6 months' }] }
+  const p = await open(d); await expect(p.getByText(/^For:/)).toHaveCount(0); await button(p, /Edit in Settings/).click()
+  for (const [name, goal] of [['Exercise', 'Run 5 km'], ['Gym', 'Run a half-marathon']]) { await button(p, `Edit ${name}`).click(); await button(p, goal).click(); await fits(p); await button(p, 'Save changes').click() }
+  await button(p, '←').click(); await expect(p.getByText('For: Run 5 km')).toBeVisible(); await button(p, /^Tasks/).click(); await expect(p.getByText('For: Run a half-marathon')).toBeVisible()
+})
+
 test('settings: save a backup, lose everything, restore it', async ({ open }) => {
   const p = await open(); await p.evaluate(() => { navigator.canShare = () => false }); await button(p, /Edit in Settings/).click()
   const [file] = await Promise.all([p.waitForEvent('download'), button(p, 'Save backup').click()]); expect(file.suggestedFilename()).toBe(`northstar-backup-${ago(0)}.json`)
@@ -106,7 +113,7 @@ test('inspire: notes, future message and quotes by theme', async ({ open }) => {
 
 for (const dark of [true, false]) test(`very long text fits every screen, ${dark ? 'dark' : 'light'}`, async ({ open }) => {
   const long = 'Supercalifragilistic'.repeat(8), d = sampleData(); d.ns_theme = dark; d.ns_habits.forEach(h => { h.name = long }); d.ns_tasks.forEach(t => { t.name = long }); d.ns_notes.push({ id: 21, text: long, ts: '', date: ago(0) })
-  d.ns_vision = { career: long, health: long }; d.ns_goals.career['1yr'][0].text = long; d.ns_future_messages = [{ id: 30, message: long, deliverOn: ago(-9), createdAt: ago(0) }]
+  d.ns_vision = { career: long, health: long }; d.ns_goals.career['1yr'][0].text = long; d.ns_goals.health = { '1yr': [{ text: long, label: '1 year' }] }; d.ns_future_messages = [{ id: 30, message: long, deliverOn: ago(-9), createdAt: ago(0) }]
   const p = await open(d); await fits(p); await button(p, /^Tasks/).click(); await button(p, /3 times this week/, false).click(); await fits(p)
   await tab(p, 'Progress'); await fits(p); await tab(p, 'Inspire'); await fits(p); await button(p, /^Notes/).click(); await fits(p); await button(p, 'Close').click(); await button(p, /^Message/).click(); await fits(p); await button(p, 'Close').click()
   await tab(p, 'Vision'); await p.getByText('Career & Finance').click(); await fits(p); await button(p, /^Goals/).click(); await p.getByText('Career & Finance').click(); await fits(p); await button(p, 'Settings').click(); await fits(p)

@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import {
   getHabits, getTasks, addTask, deleteTask, completeTask, uncompleteTask, postponeTask,
   toggleHabitForDay, getHabitLog, today, addDays, parseDate, isHabitScheduled, getDayStats, getStreak, streakText, checkAndAddCelebration,
-  getVisionOfTheDay, hideVisionCardToday, addTick, removeTick, getPeriodStatus, timesText
+  getVisionOfTheDay, hideVisionCardToday, addTick, removeTick, getPeriodStatus, timesText, getGoals, getHabitGoal
 } from "../store";
 import NorthstarLogo from "../NorthstarLogo";
 import { VISION_AREAS, areaColor as colorOf, areaLabel } from "../areas";
@@ -102,6 +102,12 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, pane
   const { total, done } = stats, pct = stats.pct ?? 0;
   const S = theme;
 
+  const goals = getGoals();
+  function goalLine(h) { // the "why" under a habit
+    const goal = getHabitGoal(h, goals);
+    return goal && <div style={{ fontSize:12, color:S.textSecondary, marginTop:2, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>For: {goal}</div>;
+  }
+
   function taskRow(t, kind) {
     const color = areaColor(t.area);
     const isOver = kind === "overdue";
@@ -141,6 +147,7 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, pane
           <Icon name={h.complete?"check":"repeat"} size={19} color={color} width={h.complete?3:2}/>
           <div style={{ flex:1, minWidth:0 }}>
             <div style={{ fontSize:14, color:h.complete?S.textHint:S.textPrimary, textDecoration:h.complete?"line-through":"none" }}>{h.name}, {timesText(h)}</div>
+            {goalLine(h)}
             <div style={{ fontSize:11, marginTop:3, display:"flex", gap:6, alignItems:"center", flexWrap:"wrap", color:S.textHint }}>
               <span style={{ fontSize:10, padding:"1px 6px", borderRadius:20, background:S.surface, color:S.textSecondary }}>{areaLabel(h.area)}</span>
               {streak && <span>{streak}</span>}
@@ -279,8 +286,9 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, pane
                 <div style={{ width:26, height:26, borderRadius:"50%", border:`1.5px solid ${isDone?color:S.borderMed}`, background:isDone?color:"transparent", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0, transition:"all 0.15s" }}>
                   {isDone && <Icon name="check" size={15} color={S.card} width={3}/>}
                 </div>
-                <div style={{ flex:1 }}>
+                <div style={{ flex:1, minWidth:0 }}>
                   <div style={{ fontSize:14, fontWeight:500, color:isDone?S.textHint:S.textPrimary, textDecoration:isDone?"line-through":"none" }}>{h.name}</div>
+                  {goalLine(h)}
                   <div style={{ display:"flex", gap:8, marginTop:3, alignItems:"center" }}>
                     <span style={{ fontSize:10, padding:"2px 7px", borderRadius:20, background:S.surface, color:S.textSecondary }}>{areaLabel(h.area)}</span>
                     {streak && <span style={{ fontSize:11, color:S.textHint }}>{streak}</span>}
