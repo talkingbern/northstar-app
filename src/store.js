@@ -18,6 +18,7 @@ const KEYS = {
   weeklyCheckin:  'ns_weekly_checkin',
   milestones:     'ns_milestones',
   tutorialDone:   'ns_tutorial_done',
+  tutorialV8:     'ns_tutorial_v8',
   videoSeen:      'ns_video_seen',
   visionCardHidden: 'ns_vision_card_hidden',
 };
@@ -49,7 +50,8 @@ export function markVideoSeen() { save(KEYS.videoSeen, true); }
 
 // ─── Tutorial ─────────────────────────────────────────────────────────────────
 export function isTutorialDone() { return load(KEYS.tutorialDone, false); }
-export function setTutorialDone() { save(KEYS.tutorialDone, true); }
+export function isWhatsNewDone() { return load(KEYS.tutorialV8, false); } // the short v8 tour for existing users
+export function setTutorialDone() { save(KEYS.tutorialDone, true); save(KEYS.tutorialV8, true); }
 
 // ─── Theme ────────────────────────────────────────────────────────────────────
 export function getThemePref() { return load(KEYS.theme, true); } // default dark

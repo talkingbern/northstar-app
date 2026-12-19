@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Onboarding from "./Onboarding";
 import VisionScreen from "./screens/VisionScreen";
 import HabitsScreen from "./screens/HabitsScreen";
@@ -11,7 +11,7 @@ import {
   isOnboarded, getThemePref, setThemePref, 
   getDueMessages, markMessageRead, shouldShowWeeklyCheckin,
   addWeeklyCheckin, getOnboardingScore,
-  isTutorialDone, setTutorialDone
+  isTutorialDone, isWhatsNewDone, setTutorialDone
 } from "./store";
 
 const NAV = [
@@ -21,18 +21,35 @@ const NAV = [
   { id:"inspire",  label:"Inspire",  icon:"inspire"  },
 ];
 
-// Tutorial steps — each pointing to a screen and describing what to do
+// Full tour for new users. `pane` picks the side of the slider on Vision and Today.
 const TUTORIAL_STEPS = [
-  { screen:"habits",   title:"Check off your habits", body:"Tap the circle next to each habit to mark it done. Your streak grows every day you complete it.", anchor:"top" },
-  { screen:"habits",   title:"Add a task",            body:"Tap '+ Add task' to add something you want to get done today, this week, or by a specific date.", anchor:"top" },
-  { screen:"vision",   title:"Your goal ladder",      body:"Tap any life area to expand it. Each area has a 4-year vision at the top and goals beneath it.", anchor:"top" },
-  { screen:"progress", title:"Track your progress",   body:"Your habit completion updates here in real time. Tap any habit row to see its full history.", anchor:"top" },
-  { screen:"progress", title:"View your history",     body:"Tap 'View history' to see daily, weekly, and monthly breakdowns of everything you've completed.", anchor:"top" },
-  { screen:"inspire",  title:"Star a quote",          body:"Tap ☆ on any quote to save it. Your starred quotes appear in a dedicated section below.", anchor:"top" },
-  { screen:"inspire",  title:"Write a note",          body:"The notes section is always visible at the top. Jot down ideas, mantras, or thoughts anytime.", anchor:"top" },
+  { screen:"habits",   pane:"habits", title:"Check off your habits",     body:"Tap a habit when you've done it. Keep it up and your streak grows. Rest days don't break it." },
+  { screen:"habits",   pane:"tasks",  title:"Swipe to your tasks",       body:"Swipe left or tap the slider to switch between Habits and Tasks. Add one-off things here with a due date." },
+  { screen:"habits",   pane:"tasks",  title:"A few times a week",        body:"For habits like gym 3 times a week, choose 'X times' when you add one in Settings. It shows here with a checkbox for each time." },
+  { screen:"vision",   pane:"vision", title:"Your vision",               body:"Who you want to be in 4 years, across six areas of life. One of them shows up on Today each day." },
+  { screen:"vision",   pane:"goals",  title:"Your goals",                body:"Swipe left for Goals. Open a life area to add the steps that lead to your vision." },
+  { screen:"progress",                title:"Look back at any day",      body:"Tap a day on the graph to see what you did, and add a note to it. Tap the month or year above the graph to jump around." },
+  { screen:"inspire",                 title:"When you need a push",      body:"A new quote and new videos every day, plus your notes and messages to your future self." },
+];
+// Short version, shown once to people who already used the app before v8
+const WHATS_NEW_STEPS = [
+  { screen:"habits",   pane:"tasks",  title:"New: a few times a week",   body:"Set a habit like gym 3 times a week with 'X times' in Settings. It lives here under Tasks, with a checkbox for each time. You can edit your habits now too." },
+  { screen:"vision",   pane:"goals",  title:"Goals moved in with Vision", body:"Swipe between Vision and Goals, just like Habits and Tasks. All your goals are still here." },
+  { screen:"progress",                title:"Notes on any day",          body:"Tap a day on the graph to add a note to it. Tap the month or year above the graph to jump anywhere." },
+  { screen:"inspire",                 title:"A fresh Inspire",           body:"One quote a day, new videos daily, and quotes by theme when you need them." },
 ];
 
-function NavIcon({ id, active, color }) {
+// Weekly check-in faces, 1 (rough) to 5 (great)
+function Face({ rating, color }) {
+  const bend = (rating - 3) * 3;
+  return (
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9.5"/><path d="M8.7 9.3v.4M15.3 9.3v.4" strokeWidth="2.4"/><path d={`M8 ${15.2 - bend / 4}Q12 ${15.2 + bend} 16 ${15.2 - bend / 4}`}/>
+    </svg>
+  );
+}
+
+function NavIcon({ id, color }) {
   const icons = {
     vision:   <svg width="22" height="22" viewBox="0 0 100 100" fill="none"><ellipse cx="50" cy="50" rx="44" ry="28" stroke={color} strokeWidth="7" fill="none"/><circle cx="50" cy="50" r="14" fill={color} opacity="0.9"/></svg>,
     today:    <svg width="22" height="22" viewBox="0 0 100 100" fill="none"><rect x="12" y="12" width="76" height="76" rx="10" stroke={color} strokeWidth="7" fill="none"/><path d="M30 50 L44 64 L70 36" stroke={color} strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" fill="none"/></svg>,
@@ -42,66 +59,39 @@ function NavIcon({ id, active, color }) {
   return icons[id] || null;
 }
 
+// What to show when the app opens
+function firstTour() {
+  if (!isOnboarded()) return null;
+  if (!isTutorialDone()) return TUTORIAL_STEPS;
+  return isWhatsNewDone() ? null : WHATS_NEW_STEPS;
+}
+
 export default function App() {
-  const [onboarded, setOnboarded]         = useState(null);
+  const [onboarded, setOnboarded]         = useState(isOnboarded);
+  const [tour, setTour]                   = useState(firstTour); // list of steps, null = not showing
+  const [tourStep, setTourStep]           = useState(0);
   const [screen, setScreen]               = useState("habits");
-  const [isDark, setIsDark]               = useState(true);
+  const [visionPane, setVisionPane]       = useState("vision"); // vision | goals
+  const [todayPane, setTodayPane]         = useState(tour ? tour[0].pane : "habits"); // habits | tasks
+  const [isDark, setIsDark]               = useState(getThemePref);
   const [showSettings, setShowSettings]   = useState(false);
-  const [dueMessage, setDueMessage]       = useState(null);
-  const [showCheckin, setShowCheckin]     = useState(false);
+  const [dueMessage, setDueMessage]       = useState(() => (isOnboarded() && getDueMessages()[0]) || null);
+  const [showCheckin, setShowCheckin]     = useState(() => isOnboarded() && !getDueMessages().length && shouldShowWeeklyCheckin());
   const [checkinRating, setCheckinRating] = useState(null);
   const [checkinNote, setCheckinNote]     = useState("");
-  const [visionPane, setVisionPane]       = useState("vision"); // vision | goals
-  const [todayPane, setTodayPane]         = useState("habits"); // habits | tasks
-  const [tutorialStep, setTutorialStep]   = useState(null); // null = not showing
-  const [showTutorial, setShowTutorial]   = useState(false);
-
-  useEffect(() => {
-    const dark = getThemePref();
-    setIsDark(dark);
-    const ob = isOnboarded();
-    setOnboarded(ob);
-    if (ob) {
-      const due = getDueMessages();
-      if (due.length > 0) setDueMessage(due[0]);
-      else if (shouldShowWeeklyCheckin()) setShowCheckin(true);
-      // Start tutorial if not done
-      if (!isTutorialDone()) {
-        setTutorialStep(0);
-        setShowTutorial(true);
-      }
-    }
-  }, []);
 
   function toggleTheme() { const n = !isDark; setIsDark(n); setThemePref(n); }
 
-  function advanceTutorial() {
-    if (tutorialStep === null) return;
-    const next = tutorialStep + 1;
-    if (next >= TUTORIAL_STEPS.length) {
-      setTutorialDone();
-      setShowTutorial(false);
-      setTutorialStep(null);
-    } else {
-      const nextStep = TUTORIAL_STEPS[next];
-      setScreen(nextStep.screen);
-      setTutorialStep(next);
-    }
+  function showStep(steps, i) {
+    const { screen: s, pane } = steps[i];
+    setTourStep(i); setScreen(s);
+    if (s === "vision") setVisionPane(pane);
+    if (s === "habits") setTodayPane(pane);
   }
-
-  function skipTutorial() {
-    setTutorialDone();
-    setShowTutorial(false);
-    setTutorialStep(null);
-  }
+  function endTour() { setTutorialDone(); setTour(null); setScreen("habits"); setTodayPane("habits"); setVisionPane("vision"); }
+  function nextStep() { if (tourStep + 1 < tour.length) showStep(tour, tourStep + 1); else endTour(); }
 
   const T = makeTheme(isDark, toggleTheme);
-
-  if (onboarded === null) return (
-    <div style={{ minHeight:"100vh", background:"#181816", display:"flex", alignItems:"center", justifyContent:"center" }}>
-      <NorthstarLogo size={48} isDark={true}/>
-    </div>
-  );
 
   if (!onboarded) return (
     <>
@@ -109,7 +99,7 @@ export default function App() {
       <Onboarding onComplete={() => {
         setOnboarded(true);
         setScreen("habits");
-        if (!isTutorialDone()) { setTutorialStep(0); setShowTutorial(true); }
+        if (!isTutorialDone()) { setTour(TUTORIAL_STEPS); showStep(TUTORIAL_STEPS, 0); }
       }}/>
     </>
   );
@@ -122,7 +112,7 @@ export default function App() {
   };
 
   const score = getOnboardingScore();
-  const currentTutorial = showTutorial && tutorialStep !== null ? TUTORIAL_STEPS[tutorialStep] : null;
+  const currentStep = tour?.[tourStep];
 
   return (
     <div style={{ background: T.bg, minHeight:"100vh", fontFamily:"'DM Sans',sans-serif", transition:"background 0.2s" }}>
@@ -152,8 +142,8 @@ export default function App() {
             <div style={{ fontSize:13, color:T.textSecondary, marginBottom:20 }}>How was your week overall?</div>
             <div style={{ display:"flex", gap:10, marginBottom:16, justifyContent:"center" }}>
               {[1,2,3,4,5].map(r => (
-                <div key={r} onClick={() => setCheckinRating(r)} style={{ width:48, height:48, borderRadius:12, display:"flex", alignItems:"center", justifyContent:"center", fontSize:22, cursor:"pointer", background:checkinRating===r?T.accent:T.surface, border:`1px solid ${checkinRating===r?T.accent:T.border}`, transition:"all 0.15s" }}>
-                  {["😞","😕","😐","🙂","⭐"][r-1]}
+                <div key={r} role="button" aria-label={`${r} out of 5`} onClick={() => setCheckinRating(r)} style={{ width:48, height:48, borderRadius:12, display:"flex", alignItems:"center", justifyContent:"center", cursor:"pointer", background:checkinRating===r?T.accent:T.surface, border:`1px solid ${checkinRating===r?T.accent:T.border}`, transition:"all 0.15s" }}>
+                  <Face rating={r} color={checkinRating===r?T.accentBg:T.textSecondary}/>
                 </div>
               ))}
             </div>
@@ -186,9 +176,9 @@ export default function App() {
       {!showSettings && (
         <div style={{ position:"fixed", bottom:0, left:0, right:0, background:T.navBg, borderTop:`0.5px solid ${T.border}`, display:"flex", justifyContent:"space-around", padding:"8px 0 16px", zIndex:100, transition:"background 0.2s" }}>
           {NAV.map(item => (
-            <button key={item.id} onClick={() => { setScreen(item.id); if(currentTutorial?.screen===item.id){} }} style={{ display:"flex", flexDirection:"column", alignItems:"center", gap:3, background:"none", border:"none", cursor:"pointer", padding:"4px 10px" }}>
+            <button key={item.id} onClick={() => setScreen(item.id)} style={{ display:"flex", flexDirection:"column", alignItems:"center", gap:3, background:"none", border:"none", cursor:"pointer", padding:"4px 10px" }}>
               <div style={{ opacity: screen === item.id ? 1 : 0.35, transition:"opacity 0.15s" }}>
-                <NavIcon id={item.icon} active={screen === item.id} color={screen === item.id ? T.accent : T.textHint}/>
+                <NavIcon id={item.icon} color={screen === item.id ? T.accent : T.textHint}/>
               </div>
               <span style={{ fontSize:10, fontWeight:500, color:screen===item.id?T.accent:T.textHint }}>{item.label}</span>
             </button>
@@ -197,22 +187,22 @@ export default function App() {
       )}
 
       {/* Tutorial overlay */}
-      {currentTutorial && (
+      {currentStep && (
         <div style={{ position:"fixed", inset:0, zIndex:150, pointerEvents:"none" }}>
           {/* Dark overlay with hole effect */}
-          <div style={{ position:"absolute", inset:0, background:"rgba(0,0,0,0.55)", pointerEvents:"all" }} onClick={advanceTutorial}/>
+          <div style={{ position:"absolute", inset:0, background:"rgba(0,0,0,0.55)", pointerEvents:"all" }} onClick={nextStep}/>
           {/* Tooltip card */}
           <div style={{ position:"absolute", bottom:100, left:16, right:16, background:T.card, borderRadius:14, padding:"18px 18px 14px", boxShadow:"0 8px 32px rgba(0,0,0,0.4)", pointerEvents:"all", border:`1px solid ${T.accent}` }}>
             <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:8 }}>
               <NorthstarLogo size={18} isDark={T.isDark}/>
-              <div style={{ fontSize:11, color:T.accent, fontWeight:500, textTransform:"uppercase", letterSpacing:"0.08em" }}>Tutorial {tutorialStep + 1} of {TUTORIAL_STEPS.length}</div>
+              <div style={{ fontSize:11, color:T.accent, fontWeight:500, textTransform:"uppercase", letterSpacing:"0.08em" }}>{tour === WHATS_NEW_STEPS ? "What's new" : "Tutorial"} {tourStep + 1} of {tour.length}</div>
             </div>
-            <div style={{ fontSize:15, fontWeight:600, color:T.textPrimary, marginBottom:6 }}>{currentTutorial.title}</div>
-            <div style={{ fontSize:13, color:T.textSecondary, lineHeight:1.55, marginBottom:14 }}>{currentTutorial.body}</div>
+            <div style={{ fontSize:15, fontWeight:600, color:T.textPrimary, marginBottom:6 }}>{currentStep.title}</div>
+            <div style={{ fontSize:13, color:T.textSecondary, lineHeight:1.55, marginBottom:14 }}>{currentStep.body}</div>
             <div style={{ display:"flex", gap:8 }}>
-              <button onClick={skipTutorial} style={{ padding:"9px 14px", background:"none", border:`0.5px solid ${T.borderMed}`, borderRadius:8, fontSize:13, color:T.textSecondary, cursor:"pointer", fontFamily:"inherit" }}>Skip tutorial</button>
-              <button onClick={advanceTutorial} style={{ flex:1, padding:9, background:T.accent, color:T.accentBg, border:"none", borderRadius:8, fontSize:13, fontWeight:600, cursor:"pointer", fontFamily:"inherit" }}>
-                {tutorialStep === TUTORIAL_STEPS.length - 1 ? "Done ✓" : "Next →"}
+              <button onClick={endTour} style={{ padding:"9px 14px", background:"none", border:`0.5px solid ${T.borderMed}`, borderRadius:8, fontSize:13, color:T.textSecondary, cursor:"pointer", fontFamily:"inherit" }}>Skip</button>
+              <button onClick={nextStep} style={{ flex:1, padding:9, background:T.accent, color:T.accentBg, border:"none", borderRadius:8, fontSize:13, fontWeight:600, cursor:"pointer", fontFamily:"inherit" }}>
+                {tourStep === tour.length - 1 ? "Done" : "Next →"}
               </button>
             </div>
           </div>
