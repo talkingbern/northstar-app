@@ -32,6 +32,33 @@ test('today: habits, tasks and the checkboxes of a weekly habit', async ({ open 
   expect((await saved(p, 'ns_tasks')).at(-1)).toMatchObject({ name: 'New task', area: 'lifestyle', due: ago(0) })
 })
 
+test('a missed day pauses a streak, and the big milestone line waits for day 60', async ({ open }) => {
+  const d = sampleData(), log = d.ns_habit_log = {}; for (let i = 2; i < 8; i++) log[ago(i)] = { 1: true }
+  const p = await open(d); await expect(p.getByText('6 day streak (paused)')).toBeVisible(); await p.getByText('Exercise').click()
+  await expect(p.getByText('7 day streak!')).toBeVisible(); await expect(p.getByText(/good start/)).toBeVisible(); await expect(p.getByText(/who you are/)).toHaveCount(0)
+})
+test('day 60 gets the big line', async ({ open }) => {
+  const d = sampleData(), log = d.ns_habit_log = {}; for (let i = 1; i < 60; i++) log[ago(i)] = { 1: true }
+  const p = await open(d); await p.getByText('Exercise').click(); await expect(p.getByText('60 day streak!')).toBeVisible(); await expect(p.getByText(/who you are/)).toBeVisible()
+})
+
+test('welcome back shows once after days away, never on a normal day', async ({ open }) => {
+  const d = sampleData(); d.ns_last_opened = ago(6); const p = await open(d), title = p.getByRole('dialog', { name: 'Welcome back' })
+  await expect(title).toBeVisible(); await fits(p); await button(p, 'Change my habits').click(); await expect(button(p, 'Edit Exercise')).toBeVisible()
+  await p.reload(); await expect(button(p, 'Today')).toBeVisible(); await expect(title).toHaveCount(0)
+})
+test('welcome back also shows when the phone reopens the app without reloading', async ({ open }) => {
+  const p = await open(), title = p.getByRole('dialog', { name: 'Welcome back' }); await expect(button(p, 'Today')).toBeVisible(); await expect(title).toHaveCount(0)
+  const show = () => p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await p.clock.setSystemTime(new Date(2026, 11, 20, 10)); await show(); await expect(title).toHaveCount(0)
+  await p.clock.setSystemTime(new Date(2026, 11, 27, 10)); await show(); await expect(title).toBeVisible(); await expect(p.getByText('Weekly check-in')).toHaveCount(0)
+  await button(p, 'Go to today').click(); await expect(title).toHaveCount(0); await expect(p.getByText('Sunday, December 27')).toBeVisible()
+})
+test('asks the browser to protect saved data', async ({ open, page }) => {
+  await page.addInitScript(() => { window.asked = 0; Object.defineProperty(navigator, 'storage', { value: { persisted: async () => false, persist: async () => { window.asked++; return true } } }) })
+  const p = await open(); await expect.poll(() => p.evaluate(() => window.asked)).toBeGreaterThan(0)
+})
+
 test('a task cannot be added with "Pick date" and no date', async ({ open }) => {
   const p = await open(); await button(p, /^Tasks/).click(); await button(p, '+ Add task').click()
   await p.getByPlaceholder('Task name').fill('Someday'); await p.getByText('Pick date').click(); await expect(button(p, 'Add task')).toBeDisabled()

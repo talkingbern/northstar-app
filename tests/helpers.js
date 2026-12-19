@@ -3,7 +3,7 @@ export { expect }
 export const ago = n => { const d = new Date(2026, 11, 18 - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 // Someone who has used the app since v7
 export function sampleData() {
-  const log = {}; for (let i = 1; i < 120; i++) log[ago(i)] = { 1: i < 6 || i % 3 > 0, 2: i % 2 === 0 }
+  const log = {}; for (let i = 1; i < 120; i++) log[ago(i)] = { 1: i < 6 || (i % 3 > 0 && i !== 7), 2: i % 2 === 0 }
   return {
     ns_onboarded: true, ns_onboarded_at: ago(120), ns_user: { name: 'Sam' }, ns_tutorial_done: true, ns_tutorial_v8: true, ns_next_id: 50,
     ns_vision: { career: 'I run a company that builds useful things.', health: 'I am strong and can run a half-marathon.' },

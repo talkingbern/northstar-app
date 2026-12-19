@@ -44,6 +44,20 @@ export function setOnboarded(v) {
 }
 export function getOnboardedAt() { return load(KEYS.onboardedAt, null); }
 
+// ─── Time away ────────────────────────────────────────────────────────────────
+// Kept out of KEYS so restoring an old backup doesn't look like a long absence.
+const LAST_OPENED = 'ns_last_opened';
+export function markOpened() { save(LAST_OPENED, today()); }
+// True after at least 3 full days without opening the app
+export function hasBeenAway() {
+  const last = load(LAST_OPENED, null);
+  return !!last && isOnboarded() && dayNumber(today()) - dayNumber(last) > 3;
+}
+// Ask the browser not to clear our data when the phone runs low on space. It may say no.
+export async function protectStorage() {
+  try { if (!(await navigator.storage.persisted())) await navigator.storage.persist(); } catch { /* not supported here */ }
+}
+
 // ─── Video ────────────────────────────────────────────────────────────────────
 export function hasSeenVideo() { return load(KEYS.videoSeen, false); }
 export function markVideoSeen() { save(KEYS.videoSeen, true); }
@@ -197,24 +211,27 @@ export function toggleHabitForDay(habitId, date, value) {
   log[date][habitId] = value;
   save(KEYS.habitLog, log);
 }
-// Scheduled days completed in a row. Today doesn't break a streak until it's over; rest days never do.
-// For "N times per period" habits it counts completed weeks or months instead.
-export function getStreak(habit) {
-  if (habit.freq === 'count') return getPeriodStreak(habit);
+// A streak counts the scheduled days a habit was done. One missed day pauses it, two in a row end it.
+// Rest days never matter, and today isn't a miss until it's over.
+// For "N times per period" habits it counts completed weeks or months in a row instead.
+export function getStreakInfo(habit) {
+  if (habit.freq === 'count') { const n = getPeriodStreak(habit); return { current: n, best: n, paused: false }; }
   const log = getHabitLog(), t = today();
-  let streak = 0, d = t;
-  for (let i = 0; i < 4000 && (!habit.createdAt || d >= habit.createdAt); i++, d = addDays(d, -1)) {
+  let current = 0, best = 0, missed = 0;
+  for (let d = habit.createdAt || Object.keys(log).sort()[0] || t; d <= t; d = addDays(d, 1)) {
     if (!isHabitScheduled(habit, d)) continue;
-    if (log[d]?.[habit.id]) streak++;
-    else if (d !== t) break;
+    if (log[d]?.[habit.id]) { current++; missed = 0; best = Math.max(best, current); }
+    else if (d < t && ++missed >= 2) current = 0;
   }
-  return streak;
+  return { current, best, paused: current > 0 && missed === 1 };
 }
+export function getStreak(habit) { return getStreakInfo(habit).current; }
 
 export function streakText(habit) {
-  const n = getStreak(habit);
-  if (!n) return '';
-  return habit.freq === 'count' ? `${n} ${habit.period}${n === 1 ? '' : 's'} in a row` : `${n} day streak`;
+  const { current: n, best, paused } = getStreakInfo(habit);
+  if (!n) return best > 1 ? `Best streak: ${best} days` : '';
+  if (habit.freq === 'count') return `${n} ${habit.period}${n === 1 ? '' : 's'} in a row`;
+  return `${n} day streak${paused ? ' (paused)' : ''}`;
 }
 
 // ─── "N times per period" habits ──────────────────────────────────────────────

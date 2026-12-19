@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Onboarding from "./Onboarding";
 import VisionScreen from "./screens/VisionScreen";
 import HabitsScreen from "./screens/HabitsScreen";
@@ -7,11 +7,13 @@ import InspirationScreen from "./screens/InspirationScreen";
 import SettingsScreen from "./screens/SettingsScreen";
 import NorthstarLogo from "./NorthstarLogo";
 import { makeTheme } from "./theme";
+import { Sheet } from "./ui";
 import {
   isOnboarded, getThemePref, setThemePref, 
   getDueMessages, markMessageRead, shouldShowWeeklyCheckin,
   addWeeklyCheckin, getOnboardingScore,
-  isTutorialDone, isWhatsNewDone, setTutorialDone
+  isTutorialDone, isWhatsNewDone, setTutorialDone,
+  hasBeenAway, markOpened, protectStorage
 } from "./store";
 
 const NAV = [
@@ -23,7 +25,7 @@ const NAV = [
 
 // Full tour for new users. `pane` picks the side of the slider on Vision and Today.
 const TUTORIAL_STEPS = [
-  { screen:"habits",   pane:"habits", title:"Check off your habits",     body:"Tap a habit when you've done it. Keep it up and your streak grows. Rest days don't break it." },
+  { screen:"habits",   pane:"habits", title:"Check off your habits",     body:"Tap a habit when you've done it. Keep it up and your streak grows. Rest days don't break it, and one missed day only pauses it." },
   { screen:"habits",   pane:"tasks",  title:"Swipe to your tasks",       body:"Swipe left or tap the slider to switch between Habits and Tasks. Add one-off things here with a due date." },
   { screen:"habits",   pane:"tasks",  title:"A few times a week",        body:"For habits like gym 3 times a week, choose 'X times' when you add one in Settings. It shows here with a checkbox for each time." },
   { screen:"vision",   pane:"vision", title:"Your vision",               body:"Who you want to be in 4 years, across six areas of life. One of them shows up on Today each day." },
@@ -76,9 +78,24 @@ export default function App() {
   const [isDark, setIsDark]               = useState(getThemePref);
   const [showSettings, setShowSettings]   = useState(false);
   const [dueMessage, setDueMessage]       = useState(() => (isOnboarded() && getDueMessages()[0]) || null);
-  const [showCheckin, setShowCheckin]     = useState(() => isOnboarded() && !getDueMessages().length && shouldShowWeeklyCheckin());
+  const [showCheckin, setShowCheckin]     = useState(() => isOnboarded() && !getDueMessages().length && !hasBeenAway() && shouldShowWeeklyCheckin());
+  const [welcomeBack, setWelcomeBack]     = useState(() => !tour && hasBeenAway());
   const [checkinRating, setCheckinRating] = useState(null);
   const [checkinNote, setCheckinNote]     = useState("");
+
+  // Notice a long absence, also when the phone brings the app back without reloading it
+  useEffect(() => {
+    markOpened();
+    const onChange = () => {
+      if (!document.hidden && hasBeenAway()) { setWelcomeBack(true); setShowCheckin(false); }
+      markOpened();
+    };
+    document.addEventListener("visibilitychange", onChange);
+    return () => document.removeEventListener("visibilitychange", onChange);
+  }, []);
+  useEffect(() => { if (onboarded) protectStorage(); }, [onboarded]);
+
+  function closeWelcome(openSettings) { setWelcomeBack(false); setShowSettings(openSettings); setScreen("habits"); setTodayPane("habits"); }
 
   function toggleTheme() { const n = !isDark; setIsDark(n); setThemePref(n); }
 
@@ -130,6 +147,19 @@ export default function App() {
             </button>
           </div>
         </div>
+      )}
+
+      {/* Welcome back, after a few days away */}
+      {welcomeBack && !dueMessage && !tour && (
+        <Sheet theme={T} title="Welcome back" onClose={() => setWelcomeBack(false)}>
+          <div style={{ fontSize:14, color:T.textSecondary, lineHeight:1.6, marginBottom:18 }}>
+            There's nothing to catch up on. Pick one habit and start there. If some of them don't fit your life anymore, change them.
+          </div>
+          <div style={{ display:"flex", gap:8 }}>
+            <button onClick={() => closeWelcome(true)} style={{ padding:"11px 16px", background:"none", border:`0.5px solid ${T.borderMed}`, borderRadius:8, fontSize:13, color:T.textSecondary, cursor:"pointer", fontFamily:"inherit" }}>Change my habits</button>
+            <button onClick={() => closeWelcome(false)} style={{ flex:1, padding:11, background:T.accent, color:T.accentBg, border:"none", borderRadius:8, fontSize:13, fontWeight:600, cursor:"pointer", fontFamily:"inherit" }}>Go to today</button>
+          </div>
+        </Sheet>
       )}
 
       {/* Weekly check-in */}

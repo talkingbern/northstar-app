@@ -16,13 +16,22 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('daily and certain-day habits', () => {
-  it('keeps a streak over rest days and until today is over, then breaks it', () => {
+  it('keeps a streak over rest days, pauses it after one miss and ends it after two', () => {
     go('2026-12-07'); const h = s.addHabit({ name: 'Run', area: 'health', freq: 'days', days: [1, 3] }) // Mon, Wed
     s.toggleHabitForDay(h.id, '2026-12-07', true)
     go('2026-12-09'); expect(s.getStreak(h)).toBe(1)
     s.toggleHabitForDay(h.id, '2026-12-09', true)
     go('2026-12-13'); expect(s.getStreak(h)).toBe(2)
-    go('2026-12-15'); expect(s.getStreak(h)).toBe(0)
+    go('2026-12-15'); expect(s.streakText(h)).toBe('2 day streak (paused)')
+    go('2026-12-16'); expect(s.streakText(h)).toBe('2 day streak (paused)')
+    go('2026-12-17'); expect(s.getStreak(h)).toBe(0); expect(s.streakText(h)).toBe('Best streak: 2 days')
+  })
+  it('picks the streak back up, without counting the missed day', () => {
+    go('2026-12-01'); const h = s.addHabit({ name: 'Read', area: 'health' })
+    for (const d of ['01', '02', '04']) s.toggleHabitForDay(h.id, `2026-12-${d}`, true)
+    go('2026-12-04'); expect(s.getStreakInfo(h)).toEqual({ current: 3, best: 3, paused: false })
+    expect(score('2026-12-03')).toBe('0/1') // still a miss in the percentages
+    go('2026-12-08'); s.toggleHabitForDay(h.id, '2026-12-08', true); expect(s.getStreakInfo(h)).toEqual({ current: 1, best: 3, paused: false })
   })
   it('reads habits saved before v8', () => {
     go('2026-12-18')
@@ -123,6 +132,14 @@ describe('backup', () => {
     fill(); const b = readBackup(makeBackup()); s.addNote('newer'); const before = makeBackup()
     const real = localStorage.setItem; let n = 0; localStorage.setItem = (k, v) => { if (++n === 3) throw new Error('full'); real(k, v) }
     expect(() => restoreBackup(b)).toThrow(/space/); expect(makeBackup()).toBe(before)
+  })
+})
+
+describe('time away', () => {
+  it('needs 3 full days without opening the app, and ignores new users', () => {
+    go('2026-12-01'); expect(s.hasBeenAway()).toBe(false); s.markOpened(); go('2026-12-10'); expect(s.hasBeenAway()).toBe(false)
+    s.setOnboarded(true); go('2026-12-04'); expect(s.hasBeenAway()).toBe(false); go('2026-12-05'); expect(s.hasBeenAway()).toBe(true)
+    const text = makeBackup(); s.markOpened(); restoreBackup(readBackup(text)); expect(s.hasBeenAway()).toBe(false)
   })
 })
 

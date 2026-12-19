@@ -9,6 +9,13 @@ import { VISION_AREAS, areaColor as colorOf, areaLabel } from "../areas";
 import { AreaPicker, Icon, IconButton, Segmented } from "../ui";
 import useSwipe from "../useSwipe";
 
+// Habits take about two months to form, so the big line waits until day 60
+function milestoneText(days) {
+  if (days >= 60) return "That's not a habit anymore — that's who you are.";
+  if (days >= 30) return "You're well on your way.";
+  return days >= 14 ? "It's adding up." : "That's a good start.";
+}
+
 export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, pane, setPane }) {
   const [habits, setHabits]           = useState(getHabits);
   const [tasks, setTasks]             = useState(getTasks);
@@ -171,7 +178,7 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, pane
             <NorthstarLogo size={52} isDark={S.isDark}/>
             <h2 style={{ fontSize:22, fontWeight:600, color:S.textPrimary, margin:"12px 0 8px" }}>{celebration.streak} day streak!</h2>
             <p style={{ fontSize:14, color:S.textSecondary, lineHeight:1.6, marginBottom:20 }}>
-              You've kept up <strong>{celebration.habit}</strong> for {celebration.streak} days in a row. That's not a habit anymore — that's who you are.
+              You've done <strong>{celebration.habit}</strong> on {celebration.streak} days and kept it going. {milestoneText(celebration.streak)}
             </p>
             <button onClick={() => setCelebration(null)} style={{ width:"100%", padding:12, background:S.accent, color:S.accentBg, border:"none", borderRadius:10, fontSize:14, fontWeight:600, cursor:"pointer", fontFamily:"inherit" }}>Keep going →</button>
           </div>
@@ -265,7 +272,7 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, pane
         )}
         {todayHabits.map(h => {
           const color = areaColor(h.area);
-          const isDone = isHabitDone(h.id);
+          const isDone = isHabitDone(h.id), streak = streakText(h);
           return (
             <div key={h.id} onClick={() => handleToggleHabit(h.id)} style={{ background:S.card, border:`0.5px solid ${S.border}`, borderLeft:`3px solid ${color}`, borderRadius:10, margin:"0 16px 7px", cursor:"pointer" }}>
               <div style={{ display:"flex", alignItems:"center", gap:12, padding:"12px 13px" }}>
@@ -276,7 +283,7 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, pane
                   <div style={{ fontSize:14, fontWeight:500, color:isDone?S.textHint:S.textPrimary, textDecoration:isDone?"line-through":"none" }}>{h.name}</div>
                   <div style={{ display:"flex", gap:8, marginTop:3, alignItems:"center" }}>
                     <span style={{ fontSize:10, padding:"2px 7px", borderRadius:20, background:S.surface, color:S.textSecondary }}>{areaLabel(h.area)}</span>
-                    {streakText(h) && <span style={{ fontSize:11, color:S.textHint }}>{streakText(h)}</span>}
+                    {streak && <span style={{ fontSize:11, color:S.textHint }}>{streak}</span>}
                   </div>
                 </div>
               </div>
