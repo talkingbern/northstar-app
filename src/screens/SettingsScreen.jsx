@@ -2,6 +2,7 @@ import { useState } from "react";
 import { getHabits, addHabit, updateHabit, deleteHabit, streakText, describeSchedule, getUser, setUser, getVision, saveVision } from "../store";
 import NorthstarLogo from "../NorthstarLogo";
 import { VISION_AREAS as AREAS, areaColor, areaLabel } from "../areas";
+import BackupCard from "./BackupCard";
 import { AreaBadge, HabitForm, Icon, IconButton } from "../ui";
 
 export default function SettingsScreen({ theme, onBack }) {
@@ -150,6 +151,10 @@ export default function SettingsScreen({ theme, onBack }) {
           );
         })}
       </div>
+
+      {/* Backup */}
+      <div style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:S.textHint, textTransform:"uppercase", padding:"18px 20px 8px" }}>Backup</div>
+      <BackupCard theme={S}/>
 
       {/* Danger zone */}
       <div style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:S.textHint, textTransform:"uppercase", padding:"18px 20px 8px" }}>Danger zone</div>

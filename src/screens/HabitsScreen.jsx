@@ -24,19 +24,24 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, pane
   const [celebration, setCelebration] = useState(null);
   const [shareVisible, setShareVisible] = useState(false);
 
-  const todayStr = today();
+  const [todayStr, setTodayStr] = useState(today);
   const dateObj = parseDate(todayStr);
   const dayName = dateObj.toLocaleDateString("en-US", { weekday:"long" });
   const dateLabel = dateObj.toLocaleDateString("en-US", { month:"long", day:"numeric" });
 
   const [vision, setVision] = useState(() => getVisionOfTheDay(VISION_AREAS.map(a => a.id)));
-  function reload() { setVision(getVisionOfTheDay(VISION_AREAS.map(a => a.id))); setHabits(getHabits()); setTasks(getTasks()); setHabitLog(getHabitLog()); }
+  function reload() { setTodayStr(today()); setVision(getVisionOfTheDay(VISION_AREAS.map(a => a.id))); setHabits(getHabits()); setTasks(getTasks()); setHabitLog(getHabitLog()); }
   // Refresh when the app is reopened, so a new day starts fresh
   useEffect(() => {
     const onShow = () => { if (!document.hidden) reload(); };
     document.addEventListener("visibilitychange", onShow);
     return () => document.removeEventListener("visibilitychange", onShow);
   }, []);
+  // ...and when it's left open past midnight
+  useEffect(() => {
+    const timer = setInterval(() => { if (today() !== todayStr) reload(); }, 20000);
+    return () => clearInterval(timer);
+  }, [todayStr]);
 
   const areaColor = id => colorOf(id, theme);
   function isHabitDone(id) { return !!(habitLog[todayStr]&&habitLog[todayStr][id]); }
@@ -63,8 +68,9 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, pane
   function handleDeleteTask(id) { deleteTask(id); reload(); }
   function handlePostpone(id, to) { if (!to) return; postponeTask(id, to); setPostponeId(null); reload(); }
 
+  const canAddTask = taskName.trim() && (taskDue !== "date" || taskDate);
   function handleAddTask() {
-    if (!taskName.trim()) return;
+    if (!canAddTask) return;
     let due = todayStr;
     if (taskDue === "tomorrow") due = addDays(todayStr, 1);
     if (taskDue === "week") due = addDays(todayStr, (7 - dateObj.getDay()) % 7);
@@ -175,7 +181,7 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, pane
       {/* Share overlay */}
       {shareVisible && (
         <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.7)", zIndex:200, display:"flex", alignItems:"center", justifyContent:"center", padding:24 }}>
-          <div style={{ background:S.card, borderRadius:16, padding:24, maxWidth:320, width:"100%" }}>
+          <div style={{ background:S.card, borderRadius:16, padding:24, maxWidth:320, width:"100%", maxHeight:"85vh", overflowY:"auto" }}>
             <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:16 }}>
               <NorthstarLogo size={20} isDark={S.isDark}/>
               <span style={{ fontSize:11, fontWeight:500, textTransform:"uppercase", letterSpacing:"0.1em", color:S.accent }}>Today's progress</span>
@@ -294,7 +300,7 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, pane
               ))}
             </div>
             {taskDue==="date" && <input type="date" min={todayStr} value={taskDate} onChange={e=>setTaskDate(e.target.value)} style={{ width:"100%", background:S.surface, border:`0.5px solid ${S.borderMed}`, borderRadius:8, padding:"9px 11px", fontSize:13, fontFamily:"inherit", color:S.textPrimary, marginBottom:10 }}/>}
-            <button onClick={handleAddTask} style={{ width:"100%", padding:10, background:S.blue, color:S.blueBg, border:"none", borderRadius:8, fontSize:13, fontWeight:500, cursor:"pointer", fontFamily:"inherit" }}>Add task</button>
+            <button onClick={handleAddTask} disabled={!canAddTask} style={{ width:"100%", padding:10, background:canAddTask?S.blue:S.surface, color:canAddTask?S.blueBg:S.textHint, border:"none", borderRadius:8, fontSize:13, fontWeight:500, cursor:"pointer", fontFamily:"inherit" }}>Add task</button>
           </div>
         )}
 

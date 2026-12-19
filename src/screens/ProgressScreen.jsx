@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import {
-  getDayStats, getWeekStats, getNotesForDay, getFirstActiveDate,
+  getDayStats, getStatsForDays, getWeekStats, getNotesForDay, getFirstActiveDate,
   addNote, getDaysInRange, addDays, parseDate, formatDate, today
 } from "../store";
 import { Icon, ScreenHeader, Segmented } from "../ui";
@@ -64,13 +64,9 @@ export default function ProgressScreen({ theme }) {
 
   // one point per day that has something scheduled (and is within the app's life, up to today)
   const points = useMemo(() => {
-    const out = [];
-    days.forEach((d, i) => {
-      if (d < first || d > todayStr) return;
-      const s = getDayStats(d);
-      if (s.pct !== null) out.push({ i, date: d, pct: s.pct });
-    });
-    return out;
+    const live = days.map((date, i) => ({ date, i })).filter(d => d.date >= first && d.date <= todayStr);
+    const stats = getStatsForDays(live.map(d => d.date));
+    return live.map((d, k) => ({ ...d, pct: stats[k].pct })).filter(d => d.pct !== null);
   }, [days, tick, first, todayStr]);
 
   // visible window (in day indexes) after zoom/pan
@@ -85,7 +81,7 @@ export default function ProgressScreen({ theme }) {
   const dayStats = useMemo(() => getDayStats(selDate), [selDate, tick]);
   const weekStats = useMemo(() => getWeekStats(selDate), [selDate, tick]);
   const dayNotes = useMemo(() => getNotesForDay(selDate), [selDate, tick]);
-  const weekBars = useMemo(() => getDaysInRange(weekStats.start, weekStats.end).map(d => ({ date: d, pct: d > todayStr ? null : getDayStats(d).pct })), [weekStats.start, tick]);
+  const weekBars = useMemo(() => getStatsForDays(getDaysInRange(weekStats.start, weekStats.end)).map(d => ({ date: d.date, pct: d.date > todayStr ? null : d.pct })), [weekStats.start, tick]);
 
   function resetView() { setZoom(1); setPan(0); }
   function changeScale(s) { setScale(s); resetView(); setAnchor(selected || todayStr); setPickerYear(null); }

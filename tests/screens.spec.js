@@ -1,0 +1,101 @@
+// Uses the app like a person would, at phone size. Run with: npm run test:screens
+import { test, expect, button, saved, fits, tab, ago, sampleData } from './helpers.js'
+
+test('onboarding saves habits with their days, then shows the tutorial', async ({ open }) => {
+  const p = await open({})
+  await p.getByPlaceholder('Your first name').fill('Sam'); await button(p, /begin/).click()
+  for (let i = 0; i < 6; i++) await button(p, 'Skip').click()
+  await button(p, 'Skip for now').click()
+  await p.getByText('Meditate').click(); await button(p, /Every day · Change/).click()
+  await button(p, 'Certain days').first().click(); await expect(button(p, /Next: Tasks/)).toBeDisabled()
+  await button(p, 'Tuesday').click(); await button(p, 'Done').click()
+  await p.getByLabel('Habit name').fill('Gym'); await button(p, 'X times').click(); await button(p, 'More times').click(); await button(p, 'Add habit').click()
+  await button(p, /Next: Tasks/).click(); await button(p, /Skip for now/).click(); await button(p, /Start my journey/).click()
+  expect((await saved(p, 'ns_habits')).map(h => [h.name, h.freq, h.days, h.count])).toEqual([['Meditate', 'days', [2], undefined], ['Gym', 'count', undefined, 4]].map(r => r.map(v => v)))
+  for (let i = 1; i <= 7; i++) { await expect(p.getByText(`Tutorial ${i} of 7`)).toBeVisible(); await button(p, i < 7 ? 'Next →' : 'Done').click() }
+  await p.reload(); await expect(button(p, 'Today')).toBeVisible(); await expect(p.getByText(/^Tutorial/)).toHaveCount(0)
+})
+
+test('existing users see what is new once', async ({ open }) => {
+  const d = sampleData(); delete d.ns_tutorial_v8; const p = await open(d)
+  for (let i = 1; i <= 4; i++) { await expect(p.getByText(`What's new ${i} of 4`)).toBeVisible(); await button(p, i < 4 ? 'Next →' : 'Done').click() }
+  await p.reload(); await expect(button(p, 'Today')).toBeVisible(); await expect(p.getByText(/^What's new/)).toHaveCount(0)
+})
+
+test('today: habits, tasks and the checkboxes of a weekly habit', async ({ open }) => {
+  const p = await open(); await expect(p.getByText('5 day streak')).toBeVisible(); await expect(p.getByText('0 of 3 complete')).toBeVisible()
+  await p.getByText('Exercise').click(); await expect(p.getByText('1 of 3 complete')).toBeVisible(); await expect(p.getByText('6 day streak')).toBeVisible()
+  await button(p, /^Tasks/).click(); await expect(p.getByText('Essay')).toBeVisible()
+  await button(p, /^Gym/).click(); for (let i = 0; i < 3; i++) await p.getByRole('checkbox').nth(i).click()
+  await expect(p.getByText('4 of 6 complete')).toBeVisible(); await p.getByRole('checkbox').first().click(); await expect(button(p, /Gym.*2\/3/)).toBeVisible()
+  await button(p, '+ Add task').click(); await p.getByPlaceholder('Task name').fill('New task'); await button(p, 'Lifestyle').click(); await button(p, 'Add task').click()
+  expect((await saved(p, 'ns_tasks')).at(-1)).toMatchObject({ name: 'New task', area: 'lifestyle', due: ago(0) })
+})
+
+test('a task cannot be added with "Pick date" and no date', async ({ open }) => {
+  const p = await open(); await button(p, /^Tasks/).click(); await button(p, '+ Add task').click()
+  await p.getByPlaceholder('Task name').fill('Someday'); await p.getByText('Pick date').click(); await expect(button(p, 'Add task')).toBeDisabled()
+})
+
+test('the app moves on to the new day if it stays open past midnight', async ({ open }) => {
+  const p = await open(sampleData(), new Date(2026, 11, 18, 23, 59)); await expect(p.getByText('Friday, December 18')).toBeVisible()
+  await p.clock.runFor(120000); await expect(p.getByText('Saturday, December 19')).toBeVisible()
+})
+
+test('vision card hides for the day, and goals live next to vision', async ({ open }) => {
+  const p = await open(); await button(p, 'Hide for today').click(); await p.reload(); await expect(button(p, 'Today')).toBeVisible(); await expect(p.getByText(/Your 4-year vision/)).toHaveCount(0)
+  await p.clock.setSystemTime(new Date(2026, 11, 19, 10)); await p.reload(); await expect(p.getByText(/Your 4-year vision/)).toBeVisible()
+  await tab(p, 'Vision'); await button(p, /^Goals/).click(); await p.getByText('Career & Finance').click(); await expect(p.getByText('Reach 100 users')).toBeVisible()
+})
+
+test('settings: edit a habit in place', async ({ open }) => {
+  const p = await open(); await button(p, /Edit in Settings/).click(); await button(p, 'Edit Exercise').click()
+  await p.getByLabel('Habit name').fill('Run'); await button(p, 'Certain days').click(); await button(p, 'Monday').click(); await button(p, 'Save changes').click()
+  expect((await saved(p, 'ns_habits'))[0]).toMatchObject({ id: 1, name: 'Run', freq: 'days', days: [1] })
+})
+
+test('settings: save a backup, lose everything, restore it', async ({ open }) => {
+  const p = await open(); await p.evaluate(() => { navigator.canShare = () => false }); await button(p, /Edit in Settings/).click()
+  const [file] = await Promise.all([p.waitForEvent('download'), button(p, 'Save backup').click()]); expect(file.suggestedFilename()).toBe(`northstar-backup-${ago(0)}.json`)
+  const path = await file.path(); await button(p, 'Delete Read').click(); await button(p, 'Delete anyway').click(); expect(await saved(p, 'ns_habits')).toHaveLength(2)
+  await button(p, 'Restore').click(); await p.getByLabel('Pasted backup').fill('nonsense'); await button(p, 'Check pasted backup').click(); await expect(p.getByRole('alert')).toContainText("isn't a Northstar backup")
+  await p.locator('input[type=file]').setInputFiles(path); await expect(p.getByText(/3 habits, 2 tasks, 1 note\./)).toBeVisible(); await button(p, 'Replace and restore').click()
+  await expect(p.getByText('5 day streak')).toBeVisible(); expect(await saved(p, 'ns_habits')).toHaveLength(3)
+})
+
+test('progress: move between periods and add a note to a past day', async ({ open }) => {
+  const p = await open(); await tab(p, 'Progress'); await button(p, 'Month').click(); await button(p, 'Previous month').click(); await button(p, /November 2026/).click(); await button(p, 'Sep').click()
+  await expect(p.getByText('September 2026')).toBeVisible(); await p.getByText('View this month').click(); await expect(button(p, 'Next month')).toBeDisabled()
+  const g = await p.locator('svg[viewBox="0 0 340 210"]').boundingBox(); await p.touchscreen.tap(g.x + g.width * (30 + 296 * 2 / 30) / 340, g.y + 80)
+  await button(p, 'Add a note').click(); await p.getByLabel(/^Note for/).fill('Late note'); await button(p, 'Save note').click(); expect((await saved(p, 'ns_notes'))[0].date).toBe('2026-12-03')
+})
+
+test('inspire: notes, future message and quotes by theme', async ({ open }) => {
+  const p = await open(); await tab(p, 'Inspire'); await button(p, /^Notes/).click(); await p.getByLabel('New note').fill('Idea'); await button(p, 'Save note').click(); await button(p, 'Close').click()
+  await button(p, /Message to your future self/).click(); await p.getByLabel('Message', { exact: true }).fill('Hi'); await p.getByLabel('Deliver on').fill('2026-12-25'); await button(p, 'Send to future self').click(); await button(p, 'Close').click()
+  expect((await saved(p, 'ns_future_messages'))[0].deliverOn).toBe('2026-12-25'); await button(p, 'Focus').click(); await expect(p.getByText(/^1 of/)).toBeVisible()
+  await button(p, 'Next quote').click(); await expect(p.getByText(/^2 of/)).toBeVisible()
+})
+
+for (const dark of [true, false]) test(`very long text fits every screen, ${dark ? 'dark' : 'light'}`, async ({ open }) => {
+  const long = 'Supercalifragilistic'.repeat(8), d = sampleData(); d.ns_theme = dark; d.ns_habits.forEach(h => { h.name = long }); d.ns_tasks.forEach(t => { t.name = long }); d.ns_notes.push({ id: 21, text: long, ts: '', date: ago(0) })
+  d.ns_vision = { career: long, health: long }; d.ns_goals.career['1yr'][0].text = long; d.ns_future_messages = [{ id: 30, message: long, deliverOn: ago(-9), createdAt: ago(0) }]
+  const p = await open(d); await fits(p); await button(p, /^Tasks/).click(); await button(p, /3 times this week/, false).click(); await fits(p)
+  await tab(p, 'Progress'); await fits(p); await tab(p, 'Inspire'); await fits(p); await button(p, /^Notes/).click(); await fits(p); await button(p, 'Close').click(); await button(p, /^Message/).click(); await fits(p); await button(p, 'Close').click()
+  await tab(p, 'Vision'); await p.getByText('Career & Finance').click(); await fits(p); await button(p, /^Goals/).click(); await p.getByText('Career & Finance').click(); await fits(p); await button(p, 'Settings').click(); await fits(p)
+})
+
+test('a message from the past with long text can be closed', async ({ open }) => {
+  const d = sampleData(); d.ns_future_messages = [{ id: 30, message: 'word '.repeat(900), deliverOn: ago(0), createdAt: ago(30) }]; const p = await open(d)
+  await button(p, /Continue/).click(); await expect(p.getByText(/past self/)).toHaveCount(0)
+})
+
+const visitAll = async p => {
+  await fits(p); await button(p, /^Tasks/).click(); await fits(p); await tab(p, 'Progress')
+  for (const s of ['Week', 'Month', 'Year', 'All time']) { await button(p, s).click(); await fits(p) }
+  await button(p, /^All time/).last().click(); await fits(p); await tab(p, 'Inspire'); await fits(p); await tab(p, 'Vision'); await fits(p); await button(p, /^Goals/).click(); await fits(p); await button(p, 'Settings').click(); await fits(p)
+}
+test('every screen works with nothing in it', async ({ open }) => {
+  const p = await open({ ns_onboarded: true, ns_onboarded_at: ago(0), ns_tutorial_done: true, ns_tutorial_v8: true }); await expect(p.getByText('No habits yet', { exact: false })).toBeVisible(); await visitAll(p)
+})
+test('every screen works if the phone clock was set back', async ({ open }) => { await visitAll(await open(sampleData(), new Date(2026, 5, 1, 10))) })

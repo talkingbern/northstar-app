@@ -1,6 +1,6 @@
 // store.js — central persistent data layer
 
-const KEYS = {
+export const KEYS = {
   user:           'ns_user',
   vision:         'ns_vision',
   goals:          'ns_goals',
@@ -24,7 +24,7 @@ const KEYS = {
 };
 
 function load(key, fallback) {
-  try { const r = localStorage.getItem(key); return r !== null ? JSON.parse(r) : fallback; }
+  try { const r = localStorage.getItem(key); return (r === null ? null : JSON.parse(r)) ?? fallback; }
   catch { return fallback; }
 }
 function save(key, value) {
@@ -238,7 +238,7 @@ export function getPeriod(period, date) {
   const start = addDays(date, -d.getDay());
   return { start, end: addDays(start, 6) };
 }
-function ticksBetween(id, start, end) { return (getCountLog()[id] || []).filter(d => d >= start && d <= end); }
+function ticksBetween(id, start, end, log = getCountLog()) { return (log[id] || []).filter(d => d >= start && d <= end); }
 // This period's ticks for a habit
 export function getPeriodStatus(habit) {
   const { start, end } = getPeriod(habit.period, today());
@@ -265,14 +265,14 @@ function countingSince(h, date) {
 }
 // What a count habit adds to one day's stats: ticks made that day, plus, on the last day of a
 // finished period, whatever was left unticked. A period the habit joined halfway has no misses.
-function getCountItems(h, date) {
+function getCountItems(h, date, countLog) {
   const none = { habit: h, done: 0, missed: 0 };
   const s = scheduleOn(h, date);
   if (s.freq !== 'count' || (h.createdAt && date < h.createdAt)) return none;
-  const done = ticksBetween(h.id, date, date).length;
+  const done = ticksBetween(h.id, date, date, countLog).length;
   const p = getPeriod(s.period, date);
   if (date !== p.end || date >= today() || countingSince(h, date) > p.start) return { ...none, done, period: s.period };
-  return { habit: h, done, missed: Math.max(0, s.count - ticksBetween(h.id, p.start, p.end).length), period: s.period };
+  return { habit: h, done, missed: Math.max(0, s.count - ticksBetween(h.id, p.start, p.end, countLog).length), period: s.period };
 }
 
 // ─── Task Log ─────────────────────────────────────────────────────────────────
@@ -374,15 +374,18 @@ export function isHabitScheduled(h, date) {
 
 // Everything that counts on a given day, and whether it was done.
 // A task counts on its due date, and on the day it was completed.
-export function getDayStats(date) {
-  const log = getHabitLog()[date] || {};
-  const allHabits = getHabits();
+// Pass `saved` when asking about many days, so storage is only read once.
+function readSaved() { return { habitLog: getHabitLog(), countLog: getCountLog(), habits: getHabits(), tasks: getTasks() }; }
+export function getStatsForDays(dates) { const saved = readSaved(); return dates.map(d => getDayStats(d, saved)); }
+export function getDayStats(date, saved = readSaved()) {
+  const log = saved.habitLog[date] || {};
+  const allHabits = saved.habits;
   const habits = allHabits.filter(h => isHabitScheduled(h, date)).map(h => ({ ...h, done: !!log[h.id] }));
-  const tasks = getTasks()
+  const tasks = saved.tasks
     .filter(t => t.due === date || t.completedAt === date || (date === today() && !t.done && t.due < date)) // today also shows overdue tasks
     .map(t => ({ ...t, done: !!t.completedAt && t.completedAt <= date }));
   // "N times per period" habits: every checkbox is its own item
-  const repeats = allHabits.map(h => getCountItems(h, date)).filter(r => r.done + r.missed > 0);
+  const repeats = allHabits.map(h => getCountItems(h, date, saved.countLog)).filter(r => r.done + r.missed > 0);
   const ticked = repeats.reduce((s, r) => s + r.done, 0), missed = repeats.reduce((s, r) => s + r.missed, 0);
   const total = habits.length + tasks.length + ticked + missed;
   const done = habits.filter(h => h.done).length + tasks.filter(t => t.done).length + ticked;
@@ -395,7 +398,7 @@ export function getWeekStats(date) {
   const start = addDays(date, -parseDate(date).getDay());
   const end = addDays(start, 6);
   let done = 0, total = 0;
-  getDaysInRange(start, end).forEach(d => { if (d > today()) return; const s = getDayStats(d); done += s.done; total += s.total; });
+  getStatsForDays(getDaysInRange(start, end).filter(d => d <= today())).forEach(s => { done += s.done; total += s.total; });
   return { start, end, done, total, pct: total ? Math.round((done / total) * 100) : null };
 }
 export function getFirstActiveDate() {

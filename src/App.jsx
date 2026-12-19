@@ -121,7 +121,7 @@ export default function App() {
       {/* Future message overlay */}
       {dueMessage && (
         <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.75)", zIndex:200, display:"flex", alignItems:"center", justifyContent:"center", padding:24 }}>
-          <div style={{ background:T.card, borderRadius:16, padding:24, maxWidth:400, width:"100%" }}>
+          <div style={{ background:T.card, borderRadius:16, padding:24, maxWidth:400, width:"100%", maxHeight:"85vh", overflowY:"auto" }}>
             <div style={{ fontSize:11, fontWeight:500, textTransform:"uppercase", letterSpacing:"0.1em", color:T.accent, marginBottom:8 }}>A message from your past self</div>
             <div style={{ fontSize:12, color:T.textHint, marginBottom:12 }}>Written on {dueMessage.createdAt}</div>
             <div style={{ fontSize:16, color:T.textPrimary, lineHeight:1.65, fontStyle:"italic", marginBottom:20 }}>"{dueMessage.message}"</div>
