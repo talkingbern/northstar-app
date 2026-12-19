@@ -162,3 +162,18 @@ export function HabitForm({ theme:S, initial, submitLabel, onSubmit, onCancel })
     </div>
   );
 }
+
+// Panel that slides over the bottom of the screen
+export function Sheet({ theme:S, title, onClose, children }) {
+  return (
+    <div onClick={onClose} style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.6)", zIndex:200, display:"flex", alignItems:"flex-end", justifyContent:"center" }}>
+      <div role="dialog" aria-label={title} onClick={e => e.stopPropagation()} style={{ background:S.card, borderRadius:"16px 16px 0 0", padding:"14px 18px 28px", width:"100%", maxWidth:480, maxHeight:"85vh", overflowY:"auto" }}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:10 }}>
+          <div style={{ fontSize:18, fontWeight:500, color:S.textPrimary, fontFamily:"'DM Serif Display',serif" }}>{title}</div>
+          <IconButton icon="x" label="Close" color={S.textSecondary} onClick={onClose}/>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}

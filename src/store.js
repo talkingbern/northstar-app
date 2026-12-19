@@ -14,7 +14,6 @@ const KEYS = {
   onboardedAt:    'ns_onboarded_at',
   theme:          'ns_theme',
   nextId:         'ns_next_id',
-  starredQuotes:  'ns_starred_quotes',
   futureMessages: 'ns_future_messages',
   weeklyCheckin:  'ns_weekly_checkin',
   milestones:     'ns_milestones',
@@ -285,17 +284,6 @@ export function addNote(text, date = today()) {
   notes.unshift(n); save(KEYS.notes, notes); return n;
 }
 export function deleteNote(id) { save(KEYS.notes, getNotes().filter(n => n.id !== id)); }
-
-// ─── Starred Quotes ───────────────────────────────────────────────────────────
-export function getStarredQuotes() { return load(KEYS.starredQuotes, []); }
-export function starQuote(quote) {
-  const starred = getStarredQuotes();
-  if (starred.find(q => q.text === quote.text)) return;
-  starred.unshift({ ...quote, starredAt: today(), id: getNextId() });
-  save(KEYS.starredQuotes, starred);
-}
-export function unstarQuote(text) { save(KEYS.starredQuotes, getStarredQuotes().filter(q => q.text !== text)); }
-export function isQuoteStarred(text) { return getStarredQuotes().some(q => q.text === text); }
 
 // ─── Future Messages ──────────────────────────────────────────────────────────
 export function getFutureMessages() { return load(KEYS.futureMessages, []); }
