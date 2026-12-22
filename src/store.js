@@ -23,6 +23,9 @@ export const KEYS = {
   visionCardHidden: 'ns_vision_card_hidden',
   tutorialV84:    'ns_tutorial_v84',
   reminder:       'ns_reminder',
+  tutorialV85:    'ns_tutorial_v85',
+  tourOffered:    'ns_tour_offered',
+  widgetShow:     'ns_widget_show',
 };
 
 function load(key, fallback) {
@@ -69,8 +72,13 @@ export function markVideoSeen() { save(KEYS.videoSeen, true); }
 
 // ─── Tutorial ─────────────────────────────────────────────────────────────────
 export function isTutorialDone() { return load(KEYS.tutorialDone, false); }
-export function isWhatsNewDone() { return load(KEYS.tutorialV84, false); } // the short tour of what's new, for existing users
-export function setTutorialDone() { save(KEYS.tutorialDone, true); save(KEYS.tutorialV8, true); save(KEYS.tutorialV84, true); }
+export function isWhatsNewDone() { return load(KEYS.tutorialV85, false); } // the short tour of what's new, for existing users
+// Marks the current "what's new" as seen. Finishing the full tour also counts as having taken it.
+export function setWhatsNewDone() { save(KEYS.tutorialV8, true); save(KEYS.tutorialV84, true); save(KEYS.tutorialV85, true); }
+export function setTutorialDone() { save(KEYS.tutorialDone, true); setWhatsNewDone(); checkSetupTask(); }
+// New users are asked once whether they want the tour
+export function isTourOffered() { return load(KEYS.tourOffered, false) || isTutorialDone(); }
+export function setTourOffered() { save(KEYS.tourOffered, true); setWhatsNewDone(); }
 
 // ─── Theme ────────────────────────────────────────────────────────────────────
 export function getThemePref() { return load(KEYS.theme, true); } // default dark
@@ -78,7 +86,8 @@ export function setThemePref(v) { save(KEYS.theme, v); }
 
 // ─── Vision ───────────────────────────────────────────────────────────────────
 export function getVision() { return load(KEYS.vision, {}); }
-export function saveVision(areaId, text) { const v = getVision(); v[areaId] = text; save(KEYS.vision, v); }
+export function saveVision(areaId, text) { const v = getVision(); v[areaId] = text; save(KEYS.vision, v); checkSetupTask(); }
+export function hasVision() { return Object.values(getVision()).some(v => v?.trim()); }
 
 // One vision statement per day, rotating through the areas that have one. null if hidden for today.
 export function getVisionOfTheDay(areaIds) {
@@ -189,6 +198,21 @@ export function addTask(task) {
   tasks.push(n); save(KEYS.tasks, tasks); return n;
 }
 export function deleteTask(id) { save(KEYS.tasks, getTasks().filter(t => t.id !== id)); }
+export function updateTask(id, { name, area, due }) {
+  const tasks = getTasks(), t = tasks.find(x => x.id === id);
+  if (!t) return;
+  Object.assign(t, { name, area, due });
+  save(KEYS.tasks, tasks);
+}
+
+// ─── The "Set up Northstar" task ──────────────────────────────────────────────
+// Added for new users. It ticks itself once the tour is done and some vision is written.
+export function addSetupTask() { return addTask({ name: 'Set up Northstar', area: 'hobbies', due: today(), setup: true }); }
+export function getSetupSteps() { return { tour: isTutorialDone(), vision: hasVision() }; }
+function checkSetupTask() {
+  const t = load(KEYS.tasks, []).find(x => x.setup && !x.done), s = getSetupSteps();
+  if (t && s.tour && s.vision) completeTask(t.id);
+}
 export function postponeTask(id, toDate) {
   const tasks = getTasks();
   const t = tasks.find(x => x.id === id);
@@ -250,9 +274,9 @@ export function streakText(habit) {
 // ─── "N times per period" habits ──────────────────────────────────────────────
 // The log is { habitId: [dates] }, one date per ticked checkbox, sorted.
 export function getCountLog() { return load(KEYS.countLog, {}); }
-export function addTick(id) {
+export function addTick(id, date = today()) {
   const log = getCountLog();
-  log[id] = [...(log[id] || []), today()].sort();
+  log[id] = [...(log[id] || []), date].sort();
   save(KEYS.countLog, log);
 }
 export function removeTick(id, date) {
@@ -477,6 +501,38 @@ function activeDays() {
   return days;
 }
 export function getDaysShowedUp() { return activeDays().size; }
+// Days in a row with something done. Like a habit streak: one empty day pauses it, two end it,
+// and today doesn't count against it until it's over.
+export function getOverallStreak() {
+  const days = activeDays(), t = today(), first = [...days].sort()[0];
+  let current = 0, best = 0, missed = 0;
+  if (first) for (let d = first; d <= t; d = addDays(d, 1)) {
+    if (days.has(d)) { current++; missed = 0; best = Math.max(best, current); }
+    else if (d < t && ++missed >= 2) current = 0;
+  }
+  return { current, best, paused: current > 0 && missed === 1 };
+}
+// Earlier days (within the last 2) on which a "N times" habit can still be ticked: same period only
+export function getTickDays(habit) {
+  const { start } = getPeriodStatus(habit), t = today(), out = [];
+  for (let i = 1; i <= EDIT_DAYS; i++) { const d = addDays(t, -i); if (d >= start && (!habit.createdAt || d >= habit.createdAt)) out.push(d); }
+  return out.reverse();
+}
+
+// ─── Widget ───────────────────────────────────────────────────────────────────
+export function getWidgetShow() { return load(KEYS.widgetShow, 'both'); } // both | tasks
+export function setWidgetShow(v) { save(KEYS.widgetShow, v); }
+
+// ─── Reminder to write a vision ───────────────────────────────────────────────
+// From the day after setting up, until some vision is written. Hiding it waits 3 days.
+const VISION_NUDGE_HIDDEN = 'ns_vision_nudge_hidden';
+export function shouldNudgeVision() {
+  if (hasVision()) return false;
+  const since = getOnboardedAt(), hidden = load(VISION_NUDGE_HIDDEN, null), t = today();
+  if (!since || since >= t) return false;
+  return !hidden || dayNumber(t) - dayNumber(hidden) >= 3;
+}
+export function hideVisionNudge() { save(VISION_NUDGE_HIDDEN, today()); }
 
 // Today's scheduled habits are all ticked, and that hasn't been celebrated yet today
 const DAY_DONE = 'ns_day_done';

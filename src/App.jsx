@@ -14,7 +14,7 @@ import {
   isOnboarded, getThemePref, setThemePref, 
   getDueMessages, markMessageRead, shouldShowWeeklyCheckin,
   addWeeklyCheckin, getOnboardingScore,
-  isTutorialDone, isWhatsNewDone, setTutorialDone,
+  isWhatsNewDone, setTutorialDone, isTourOffered, setTourOffered, getUser,
   hasBeenAway, markOpened, protectStorage
 } from "./store";
 
@@ -25,23 +25,24 @@ const NAV = [
   { id:"inspire",  label:"Inspire",  icon:"inspire"  },
 ];
 
-// Full tour for new users. `pane` picks the side of the slider on Vision and Today.
+// Full tour, offered to new users. Most of it is Today, Vision and Progress. `pane` picks the side
+// of the slider on Vision and Today.
 const TUTORIAL_STEPS = [
-  { screen:"habits",   pane:"habits", title:"Check off your habits",     body:"Tap a habit when you've done it. Keep it up and your streak grows. Rest days don't break it, and one missed day only pauses it." },
-  { screen:"habits",   pane:"tasks",  title:"Swipe to your tasks",       body:"Swipe left or tap the slider to switch between Habits and Tasks. Add one-off things here with a due date." },
-  { screen:"habits",   pane:"tasks",  title:"A few times a week",        body:"For habits like gym 3 times a week, choose 'X times' when you add one in Settings. It shows here with a checkbox for each time." },
-  { screen:"vision",   pane:"vision", title:"Your vision",               body:"Who you want to be in 4 years, across six areas of life. One of them shows up on Today each day." },
-  { screen:"vision",   pane:"goals",  title:"Your goals",                body:"Swipe left for Goals. Open a life area to add the steps that lead to your vision." },
-  { screen:"progress",                title:"Look back at any day",      body:"Tap a day on the graph to see what you did, and add a note to it. Tap the month or year above the graph to jump around." },
-  { screen:"inspire",                 title:"When you need a push",      body:"A new quote and new videos every day, plus your notes and messages to your future self." },
+  { screen:"habits",   pane:"habits", title:"Today is your home",        body:"Your habits for today live here. Tap one when it's done. Each habit has its own streak, and the top shows how many days in a row you've done anything at all. One missed day only pauses a streak." },
+  { screen:"habits",   pane:"tasks",  title:"Tasks and weekly habits",   body:"Swipe left for Tasks: one-off things with a due date. Tap a task to change it. Habits like 'gym 3 times a week' are here too." },
+  { screen:"vision",   pane:"vision", title:"Start with your vision",    body:"Where do you want to be in 4 years? Six areas of life, one or two sentences each. Your habits and tasks are what get you there." },
+  { screen:"vision",   pane:"vision", title:"See the proof",             body:"Open an area to see everything you've done toward it so far. One area also shows up on Today each day, as a reminder of why." },
+  { screen:"vision",   pane:"goals",  title:"Goals, for the steps between", body:"Swipe left for Goals. Link a habit to a goal and you'll see how consistent you've been." },
+  { screen:"progress",                title:"Your progress, day by day", body:"Every day on one graph. Tap a day to see what you did and add a note. Tap the month or year above the graph to jump around." },
+  { screen:"progress",                title:"Forgot to tick something?", body:"Tap yesterday or the day before to fix it. 'Your last 7 days' gives you a quick recap of the week." },
+  { screen:"inspire",                 title:"When you need a push",      body:"A new quote and videos every day, plus your notes and messages to your future self." },
 ];
-// Short tour of what's new, shown once to people who used the app before 8.4
+// Short tour of what's new, shown once to people who used the app before 8.5
 const WHATS_NEW_STEPS = [
-  { screen:"habits",   pane:"habits", title:"Forgot to tick something?", body:"You can now fix yesterday and the day before. Look for the Yesterday card here, or tap a recent day in Progress." },
-  { screen:"vision",   pane:"vision", title:"Proof you're getting there", body:"Open a life area to see everything you've done toward that part of your vision." },
-  { screen:"vision",   pane:"goals",  title:"Goals that do something",  body:"Open a life area to see the habits behind each goal, how consistent you've been, and mark a goal achieved." },
-  { screen:"progress",                title:"Your last 7 days",          body:"A short recap of your week, any time. It also comes with the Sunday check-in." },
-  ...(isAndroidApp() ? [{ screen:"habits", pane:"habits", title:"A daily reminder, if you want one", body:"Turn it on in Settings and pick a time. One a day at most, and none once today's habits are done." }] : []),
+  { screen:"habits",   pane:"habits", title:"Your overall streak",       body:"The top of Today now shows how many days in a row you've done something, whatever it was." },
+  { screen:"habits",   pane:"tasks",  title:"Change a task",             body:"Tap a task to change its name, life area or due date. No need to delete it and start over." },
+  { screen:"habits",   pane:"tasks",  title:"Weekly habits on the right day", body:"Went to the gym Monday but forgot to tick it? Open the habit and tap Mon under 'Did it on an earlier day?'." },
+  ...(isAndroidApp() ? [{ screen:"habits", pane:"habits", title:"Widget: just tasks, if you like", body:"In Settings you can make the home screen widget show only your tasks." }] : []),
 ];
 
 // Weekly check-in faces, 1 (rough) to 5 (great)
@@ -65,9 +66,9 @@ function NavIcon({ id, color }) {
 }
 
 // What to show when the app opens
+// (new users who haven't answered the tour question get the bubble instead)
 function firstTour() {
-  if (!isOnboarded()) return null;
-  if (!isTutorialDone()) return TUTORIAL_STEPS;
+  if (!isOnboarded() || !isTourOffered()) return null;
   return isWhatsNewDone() ? null : WHATS_NEW_STEPS;
 }
 
@@ -80,9 +81,11 @@ export default function App() {
   const [todayPane, setTodayPane]         = useState(tour ? tour[0].pane : "habits"); // habits | tasks
   const [isDark, setIsDark]               = useState(getThemePref);
   const [showSettings, setShowSettings]   = useState(false);
+  const [settingsArea, setSettingsArea]   = useState(null); // vision area to open in Settings
+  const [askTour, setAskTour]             = useState(() => isOnboarded() && !isTourOffered());
   const [dueMessage, setDueMessage]       = useState(() => (isOnboarded() && getDueMessages()[0]) || null);
   const [showCheckin, setShowCheckin]     = useState(() => isOnboarded() && !getDueMessages().length && !hasBeenAway() && shouldShowWeeklyCheckin());
-  const [welcomeBack, setWelcomeBack]     = useState(() => !tour && hasBeenAway());
+  const [welcomeBack, setWelcomeBack]     = useState(() => !tour && isTourOffered() && hasBeenAway());
   const [checkinRating, setCheckinRating] = useState(null);
   const [checkinNote, setCheckinNote]     = useState("");
 
@@ -108,25 +111,27 @@ export default function App() {
     if (s === "vision") setVisionPane(pane);
     if (s === "habits") setTodayPane(pane);
   }
-  function endTour() { setTutorialDone(); setTour(null); setScreen("habits"); setTodayPane("habits"); setVisionPane("vision"); }
-  function nextStep() { if (tourStep + 1 < tour.length) showStep(tour, tourStep + 1); else endTour(); }
+  // Finishing the full tour counts toward "Set up Northstar". Skipping it doesn't.
+  function endTour(finished) {
+    if (tour === TUTORIAL_STEPS && finished) setTutorialDone(); else setTourOffered();
+    setTour(null); setScreen("habits"); setTodayPane("habits"); setVisionPane("vision");
+  }
+  function nextStep() { if (tourStep + 1 < tour.length) showStep(tour, tourStep + 1); else endTour(true); }
+  function startTour() { setAskTour(false); setShowSettings(false); setTourOffered(); setTour(TUTORIAL_STEPS); showStep(TUTORIAL_STEPS, 0); }
+  function openSettings(area = null) { setSettingsArea(area); setShowSettings(true); }
 
   const T = makeTheme(isDark, toggleTheme);
 
   if (!onboarded) return (
     <>
       <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,300;0,400;0,500;0,600;1,400&family=DM+Serif+Display:ital@0;1&display=swap" rel="stylesheet"/>
-      <Onboarding onComplete={() => {
-        setOnboarded(true);
-        setScreen("habits");
-        if (!isTutorialDone()) { setTour(TUTORIAL_STEPS); showStep(TUTORIAL_STEPS, 0); }
-      }}/>
+      <Onboarding onComplete={() => { setOnboarded(true); setScreen("habits"); setTodayPane("habits"); setAskTour(true); }}/>
     </>
   );
 
   const SCREENS = {
     vision:   <VisionScreen   theme={T} pane={visionPane} setPane={setVisionPane} onOpenSettings={() => setShowSettings(true)}/>,
-    habits:   <HabitsScreen   theme={T} pane={todayPane} setPane={setTodayPane} onOpenVision={() => { setVisionPane("vision"); setScreen("vision"); }} onOpenSettings={() => setShowSettings(true)}/>,
+    habits:   <HabitsScreen   theme={T} pane={todayPane} setPane={setTodayPane} onOpenVision={() => { setVisionPane("vision"); setScreen("vision"); }} onOpenSettings={openSettings} onStartTour={startTour}/>,
     progress: <ProgressScreen theme={T} navigate={setScreen}/>,
     inspire:  <InspirationScreen theme={T} navigate={setScreen}/>,
   };
@@ -192,7 +197,7 @@ export default function App() {
 
       {/* Onboarding score bar */}
       {score < 100 && !showSettings && (
-        <div onClick={() => setShowSettings(true)} style={{ background:T.isDark?"#1E3A08":"#EAF3DE", padding:"8px 16px", display:"flex", alignItems:"center", gap:10, cursor:"pointer", borderBottom:`0.5px solid ${T.border}` }}>
+        <div onClick={() => openSettings()} style={{ background:T.isDark?"#1E3A08":"#EAF3DE", padding:"8px 16px", display:"flex", alignItems:"center", gap:10, cursor:"pointer", borderBottom:`0.5px solid ${T.border}` }}>
           <div style={{ flex:1, height:4, background:T.border, borderRadius:2 }}>
             <div style={{ height:4, borderRadius:2, background:T.accent, width:`${score}%`, transition:"width 0.4s" }}/>
           </div>
@@ -201,7 +206,7 @@ export default function App() {
       )}
 
       {showSettings ? (
-        <SettingsScreen theme={T} onBack={() => setShowSettings(false)}/>
+        <SettingsScreen theme={T} openArea={settingsArea} onStartTour={startTour} onBack={() => { setShowSettings(false); setSettingsArea(null); }}/>
       ) : (
         <div style={{ paddingBottom:72 }}>{SCREENS[screen]}</div>
       )}
@@ -220,6 +225,21 @@ export default function App() {
         </div>
       )}
 
+      {/* New users: tour, or explore on their own? */}
+      {askTour && !showSettings && !dueMessage && (
+        <div role="dialog" aria-label="Take the tour?" style={{ position:"fixed", left:16, right:16, bottom:88, zIndex:140, background:T.card, border:`1px solid ${T.accent}`, borderRadius:14, padding:"16px 16px 14px", boxShadow:"0 8px 32px rgba(0,0,0,0.35)", maxWidth:480, margin:"0 auto" }}>
+          <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:6 }}>
+            <NorthstarLogo size={18} isDark={T.isDark}/>
+            <div style={{ fontSize:15, fontWeight:600, color:T.textPrimary, overflowWrap:"anywhere" }}>Welcome, {getUser().name || "friend"}</div>
+          </div>
+          <div style={{ fontSize:13, color:T.textSecondary, lineHeight:1.55, marginBottom:12 }}>Want a quick tour of how Northstar works? It takes about a minute.</div>
+          <div style={{ display:"flex", gap:8 }}>
+            <button onClick={() => { setTourOffered(); setAskTour(false); }} style={{ flex:1, padding:10, background:"none", border:`0.5px solid ${T.borderMed}`, borderRadius:8, fontSize:13, color:T.textSecondary, cursor:"pointer", fontFamily:"inherit" }}>I'll explore</button>
+            <button onClick={startTour} style={{ flex:1, padding:10, background:T.accent, color:T.accentBg, border:"none", borderRadius:8, fontSize:13, fontWeight:600, cursor:"pointer", fontFamily:"inherit" }}>Show me around</button>
+          </div>
+        </div>
+      )}
+
       {/* Tutorial overlay */}
       {currentStep && (
         <div style={{ position:"fixed", inset:0, zIndex:150, pointerEvents:"none" }}>
@@ -234,7 +254,7 @@ export default function App() {
             <div style={{ fontSize:15, fontWeight:600, color:T.textPrimary, marginBottom:6 }}>{currentStep.title}</div>
             <div style={{ fontSize:13, color:T.textSecondary, lineHeight:1.55, marginBottom:14 }}>{currentStep.body}</div>
             <div style={{ display:"flex", gap:8 }}>
-              <button onClick={endTour} style={{ padding:"9px 14px", background:"none", border:`0.5px solid ${T.borderMed}`, borderRadius:8, fontSize:13, color:T.textSecondary, cursor:"pointer", fontFamily:"inherit" }}>Skip</button>
+              <button onClick={() => endTour(false)} style={{ padding:"9px 14px", background:"none", border:`0.5px solid ${T.borderMed}`, borderRadius:8, fontSize:13, color:T.textSecondary, cursor:"pointer", fontFamily:"inherit" }}>Skip</button>
               <button onClick={nextStep} style={{ flex:1, padding:9, background:T.accent, color:T.accentBg, border:"none", borderRadius:8, fontSize:13, fontWeight:600, cursor:"pointer", fontFamily:"inherit" }}>
                 {tourStep === tour.length - 1 ? "Done" : "Next →"}
               </button>

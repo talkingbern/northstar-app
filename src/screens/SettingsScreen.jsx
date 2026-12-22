@@ -1,18 +1,22 @@
-import { useState } from "react";
-import { getHabits, addHabit, updateHabit, deleteHabit, streakText, describeSchedule, getUser, setUser, getVision, saveVision, getReminder, setReminder } from "../store";
+import { useState, useEffect, useRef } from "react";
+import { getHabits, addHabit, updateHabit, deleteHabit, streakText, describeSchedule, getUser, setUser, getVision, saveVision, getReminder, setReminder, getWidgetShow, setWidgetShow } from "../store";
 import { isAndroidApp } from "../widget";
 import { askPermission } from "../reminders";
 import NorthstarLogo from "../NorthstarLogo";
 import { VISION_AREAS as AREAS, areaColor, areaLabel } from "../areas";
 import BackupCard from "./BackupCard";
-import { AreaBadge, HabitForm, Icon, IconButton } from "../ui";
+import { AreaBadge, HabitForm, Icon, IconButton, Segmented } from "../ui";
 
-export default function SettingsScreen({ theme, onBack }) {
+export default function SettingsScreen({ theme, onBack, openArea, onStartTour }) {
   const [habits, setHabits]             = useState(getHabits);
   const [username, setUsername]         = useState(() => getUser().name || "");
   const [visions, setVisions]           = useState(getVision);
   const [visionDrafts, setVisionDrafts] = useState(getVision);
-  const [openVisionArea, setOpenVisionArea] = useState(null);
+  const [openVisionArea, setOpenVisionArea] = useState(openArea || null);
+  const [widgetShow, setWidgetShowState] = useState(getWidgetShow);
+  const visionRef = useRef(null);
+  // Opened to write a vision: go straight to it
+  useEffect(() => { if (openArea) visionRef.current?.scrollIntoView({ block:"start" }); }, [openArea]);
   const [showAddHabit, setShowAddHabit] = useState(false);
   const [editingId, setEditingId]       = useState(null);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
@@ -83,8 +87,19 @@ export default function SettingsScreen({ theme, onBack }) {
         </div>
       </div>
 
+      {/* Tour */}
+      {onStartTour && (
+        <div style={{ background:S.card, border:`0.5px solid ${S.border}`, borderRadius:12, margin:"10px 16px 0", padding:14, display:"flex", alignItems:"center", gap:12 }}>
+          <div style={{ flex:1, minWidth:0 }}>
+            <div style={{ fontSize:14, fontWeight:500, color:S.textPrimary }}>Tour of the app</div>
+            <div style={{ fontSize:12, color:S.textSecondary, marginTop:2 }}>About a minute: Today, Vision, Progress and more.</div>
+          </div>
+          <button onClick={onStartTour} style={{ padding:"8px 14px", background:"none", border:`1px solid ${S.accent}`, borderRadius:8, fontSize:13, color:S.accent, cursor:"pointer", fontFamily:"inherit", flexShrink:0 }}>Take the tour</button>
+        </div>
+      )}
+
       {/* Vision editing */}
-      <div style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:S.textHint, textTransform:"uppercase", padding:"18px 20px 8px" }}>My Vision — 4 Years</div>
+      <div ref={visionRef} style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:S.textHint, textTransform:"uppercase", padding:"18px 20px 8px" }}>My Vision — 4 Years</div>
       <div style={{ background:S.card, border:`0.5px solid ${S.border}`, borderRadius:12, margin:"0 16px", overflow:"hidden" }}>
         {AREAS.map((area,i) => {
           const isOpen = openVisionArea===area.id;
@@ -111,6 +126,8 @@ export default function SettingsScreen({ theme, onBack }) {
                     value={visionDrafts[area.id]||""}
                     onChange={e=>setVisionDrafts(d=>({...d,[area.id]:e.target.value}))}
                     placeholder={area.placeholder}
+                    aria-label={`Vision for ${area.title}`}
+                    autoFocus={openArea === area.id}
                     style={{ width:"100%", minHeight:80, background:S.card, border:`0.5px solid ${S.borderMed}`, borderRadius:8, padding:"9px 11px", fontSize:13, fontFamily:"inherit", color:S.textPrimary, lineHeight:1.55, resize:"vertical", marginBottom:8 }}
                   />
                   <button onClick={()=>handleSaveVision(area.id)} style={{ padding:"9px 16px", background:savedFeedback===area.id?S.surface:S.accent, color:savedFeedback===area.id?S.accent:S.accentBg, border:`1px solid ${S.accent}`, borderRadius:8, fontSize:13, fontWeight:500, cursor:"pointer", fontFamily:"inherit", transition:"all 0.2s" }}>
@@ -122,6 +139,15 @@ export default function SettingsScreen({ theme, onBack }) {
           );
         })}
       </div>
+
+      {/* Home screen widget, Android app only */}
+      {isAndroidApp() && (<>
+        <div style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:S.textHint, textTransform:"uppercase", padding:"18px 20px 8px" }}>Home screen widget</div>
+        <div style={{ background:S.card, border:`0.5px solid ${S.border}`, borderRadius:12, margin:"0 16px", padding:14 }}>
+          <div style={{ fontSize:12, color:S.textSecondary, lineHeight:1.5, marginBottom:10 }}>What the widget shows</div>
+          <Segmented theme={S} value={widgetShow} onChange={v => { setWidgetShow(v); setWidgetShowState(v); }} options={[["both","Habits and tasks"],["tasks","Tasks only"]]}/>
+        </div>
+      </>)}
 
       {/* Daily reminder, Android app only */}
       {isAndroidApp() && (<>

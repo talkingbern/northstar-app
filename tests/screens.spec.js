@@ -1,25 +1,65 @@
 // Uses the app like a person would, at phone size. Run with: npm run test:screens
 import { test, expect, button, saved, fits, tab, ago, sampleData } from './helpers.js'
 
-test('onboarding saves habits with their days, then shows the tutorial', async ({ open }) => {
+test('new users give their name, land on Today, and can explore on their own', async ({ open }) => {
   const p = await open({})
   await p.getByPlaceholder('Your first name').fill('Sam'); await button(p, /begin/).click()
-  for (let i = 0; i < 6; i++) await button(p, 'Skip').click()
-  await button(p, 'Skip for now').click()
-  await p.getByText('Meditate').click(); await button(p, /Every day · Change/).click()
-  await button(p, 'Certain days').first().click(); await expect(button(p, /Next: Tasks/)).toBeDisabled()
-  await button(p, 'Tuesday').click(); await button(p, 'Done').click()
-  await p.getByLabel('Habit name').fill('Gym'); await button(p, 'X times').click(); await button(p, 'More times').click(); await button(p, 'Add habit').click()
-  await button(p, /Next: Tasks/).click(); await button(p, /Skip for now/).click(); await button(p, /Start my journey/).click()
-  expect((await saved(p, 'ns_habits')).map(h => [h.name, h.freq, h.days, h.count])).toEqual([['Meditate', 'days', [2], undefined], ['Gym', 'count', undefined, 4]].map(r => r.map(v => v)))
-  for (let i = 1; i <= 7; i++) { await expect(p.getByText(`Tutorial ${i} of 7`)).toBeVisible(); await button(p, i < 7 ? 'Next →' : 'Done').click() }
-  await p.reload(); await expect(button(p, 'Today')).toBeVisible(); await expect(p.getByText(/^Tutorial/)).toHaveCount(0)
+  const ask = p.getByRole('dialog', { name: 'Take the tour?' }); await expect(ask).toContainText('Welcome, Sam'); await fits(p)
+  await expect(p.getByText("Habits aren't set up yet")).toBeVisible(); await button(p, "I'll explore").click(); await expect(ask).toHaveCount(0)
+  await p.reload(); await expect(button(p, 'Today')).toBeVisible(); await expect(ask).toHaveCount(0); await expect(p.getByText(/^Tutorial/)).toHaveCount(0)
+  // pick habits without being forced to
+  await button(p, 'Set up habits').click(); await p.getByRole('checkbox', { name: /Meditate/ }).click(); await button(p, /Every day · Change/).click()
+  await button(p, 'Certain days').first().click(); await expect(button(p, 'Add 1 habit')).toBeDisabled(); await button(p, 'Tuesday').click(); await button(p, 'Done').click()
+  await p.getByLabel('Habit name').fill('Gym'); await button(p, 'X times').click(); await button(p, 'More times').click(); await button(p, 'Add to list').click(); await fits(p)
+  await button(p, 'Add 2 habits').click()
+  expect((await saved(p, 'ns_habits')).map(h => [h.name, h.freq, h.days, h.count])).toEqual([['Meditate', 'days', [2], undefined], ['Gym', 'count', undefined, 4]])
+  await expect(p.getByText("Habits aren't set up yet")).toHaveCount(0)
+})
+
+test('the setup task ticks itself after the tour and a vision', async ({ open }) => {
+  const p = await open({}); await p.getByPlaceholder('Your first name').fill('Sam'); await button(p, /begin/).click()
+  await button(p, 'Show me around').click(); await expect(p.getByText('Tutorial 1 of 8')).toBeVisible(); await button(p, 'Skip').click() // skipping doesn't count
+  await button(p, /^Tasks/).click(); await expect(p.getByText('Set up Northstar')).toBeVisible(); await expect(button(p, 'Take the tour')).toBeVisible(); await fits(p)
+  await button(p, 'Take the tour').click()
+  for (let i = 1; i <= 8; i++) { await expect(p.getByText(`Tutorial ${i} of 8`)).toBeVisible(); await fits(p); await button(p, i < 8 ? 'Next →' : 'Done').click() }
+  await button(p, /^Tasks/).click(); await expect(p.getByText('Tour taken')).toBeVisible(); await button(p, 'Write your vision').click()
+  await p.getByLabel('Vision for Career & Finance').fill('I build things people use.'); await button(p, 'Save').nth(1).click(); await button(p, '←').click()
+  await button(p, /^Tasks/).click(); await expect(p.getByText('Completed today')).toBeVisible(); expect((await saved(p, 'ns_tasks'))[0]).toMatchObject({ name: 'Set up Northstar', done: true })
+})
+
+test('without a vision, Today asks for one from the next day, and Not now waits 3 days', async ({ open }) => {
+  const d = sampleData(); d.ns_vision = {}; const p = await open(d)
+  await expect(p.getByText('Where do you want to be in 4 years?')).toBeVisible(); await fits(p); await button(p, 'Not now').click()
+  await p.clock.setSystemTime(new Date(2026, 11, 20, 10)); await p.reload(); await expect(button(p, 'Today')).toBeVisible(); await expect(p.getByText('Where do you want to be in 4 years?')).toHaveCount(0)
+  await p.clock.setSystemTime(new Date(2026, 11, 21, 10)); await p.reload(); await button(p, 'Write my vision').click(); await expect(p.getByLabel('Vision for Career & Finance')).toBeFocused()
+  const q = await open({ ...sampleData(), ns_vision: {}, ns_onboarded_at: ago(0) }); await expect(button(q, 'Today')).toBeVisible(); await expect(q.getByText('Where do you want to be in 4 years?')).toHaveCount(0)
 })
 
 test('existing users see what is new once', async ({ open }) => {
-  const d = sampleData(); delete d.ns_tutorial_v84; const p = await open(d)
-  for (let i = 1; i <= 4; i++) { await expect(p.getByText(`What's new ${i} of 4`)).toBeVisible(); await button(p, i < 4 ? 'Next →' : 'Done').click() }
+  const d = sampleData(); delete d.ns_tutorial_v85; const p = await open(d)
+  for (let i = 1; i <= 3; i++) { await expect(p.getByText(`What's new ${i} of 3`)).toBeVisible(); await button(p, i < 3 ? 'Next →' : 'Done').click() }
   await p.reload(); await expect(button(p, 'Today')).toBeVisible(); await expect(p.getByText(/^What's new/)).toHaveCount(0)
+  expect(await saved(p, 'ns_tasks')).toHaveLength(2) // no setup task for people who already use the app
+})
+
+test('a task can be changed in place', async ({ open }) => {
+  const p = await open(); await button(p, /^Tasks/).click(); await button(p, 'Change Call dentist').click()
+  await p.getByLabel('Task name').fill('Call the dentist'); await button(p, 'Career & Finance').click(); await p.getByLabel('Due date').fill('2026-12-22'); await fits(p); await button(p, 'Save changes').click()
+  expect((await saved(p, 'ns_tasks'))[0]).toMatchObject({ id: 10, name: 'Call the dentist', area: 'career', due: '2026-12-22', done: false })
+  await expect(p.getByText('Overdue')).toHaveCount(0); await button(p, 'Change Essay').click(); await button(p, 'Cancel').first().click(); expect((await saved(p, 'ns_tasks'))[1].name).toBe('Essay')
+})
+
+test('a weekly habit can be ticked for an earlier day, and the top shows days in a row', async ({ open }) => {
+  const p = await open(); await expect(p.getByText(/^\d+ days in a row/)).toBeVisible()
+  await button(p, /^Tasks/).click(); await button(p, /3 times this week/, false).click()
+  await button(p, 'Gym, add one for Wednesday').click(); await p.getByRole('checkbox', { name: 'Gym 2' }).click()
+  expect((await saved(p, 'ns_count_log'))[3]).toEqual(['2026-12-16', '2026-12-18'])
+  await expect(button(p, 'Gym, add one for Thursday')).toBeVisible(); await expect(button(p, /add one for Tuesday/)).toHaveCount(0); await fits(p)
+})
+
+test('a weekly habit only offers earlier days from this week', async ({ open }) => {
+  const p = await open(sampleData(), new Date(2026, 11, 20, 10)); await button(p, 'Skip').click(); await button(p, /^Tasks/).click(); await button(p, /3 times this week/, false).click() // Sunday: a new week
+  await expect(p.getByText('Did it on an earlier day?')).toHaveCount(0)
 })
 
 test('today: habits, tasks and the checkboxes of a weekly habit', async ({ open }) => {
@@ -137,7 +177,7 @@ const visitAll = async p => {
   await button(p, /^All time/).last().click(); await fits(p); await tab(p, 'Inspire'); await fits(p); await tab(p, 'Vision'); await fits(p); await button(p, /^Goals/).click(); await fits(p); await button(p, 'Settings').click(); await fits(p)
 }
 test('every screen works with nothing in it', async ({ open }) => {
-  const p = await open({ ns_onboarded: true, ns_onboarded_at: ago(0), ns_tutorial_done: true, ns_tutorial_v8: true, ns_tutorial_v84: true }); await expect(p.getByText('No habits yet', { exact: false })).toBeVisible(); await visitAll(p)
+  const p = await open({ ns_onboarded: true, ns_onboarded_at: ago(0), ns_tutorial_done: true, ns_tutorial_v8: true, ns_tutorial_v84: true, ns_tutorial_v85: true }); await expect(p.getByText("Habits aren't set up yet")).toBeVisible(); await visitAll(p)
 })
 test('every screen works if the phone clock was set back', async ({ open }) => { await visitAll(await open(sampleData(), new Date(2026, 5, 1, 10))) })
 

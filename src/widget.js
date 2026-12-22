@@ -1,5 +1,5 @@
 // widget.js — hands today's habits and tasks to the Android home screen widget. Does nothing in a browser.
-import { getHabits, getHabitLog, getPeriodStatus, getTasks, getThemePref, addOnSave, today } from "./store";
+import { getHabits, getHabitLog, getPeriodStatus, getTasks, getThemePref, getWidgetShow, addOnSave, today } from "./store";
 import { areaColor } from "./areas";
 
 export const isAndroidApp = () => window.Capacitor?.isNativePlatform?.() === true;
@@ -17,7 +17,7 @@ export function widgetData() {
     const { end, ticks } = getPeriodStatus(h);
     return { name: h.name, color: color(h), count: h.count, ticks: ticks.length, end };
   });
-  return { date, dark, habits, tasks, repeats };
+  return { date, dark, show: getWidgetShow(), habits, tasks, repeats }; // show: both | tasks
 }
 
 export function startWidget() {

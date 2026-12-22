@@ -98,7 +98,7 @@ describe('Android widget', () => {
     s.toggleHabitForDay(a.id, '2026-12-18', true); s.addTick(g.id)
     s.addTask({ name: 'Later', area: 'career', due: '2026-12-20' }); const t = s.addTask({ name: 'Now', area: 'career', due: '2026-12-18' }); s.completeTask(t.id)
     const green = '#97C459', blue = '#7AAEDF'
-    expect(widgetData()).toEqual({ date: '2026-12-18', dark: true,
+    expect(widgetData()).toEqual({ date: '2026-12-18', dark: true, show: 'both',
       habits: [{ name: 'Run', color: green, days: [0, 1, 2, 3, 4, 5, 6], done: true }, { name: 'Read', color: '#EF9F27', days: [1, 3], done: false }],
       tasks: [{ name: 'Now', color: blue, due: '2026-12-18', done: true }, { name: 'Later', color: blue, due: '2026-12-20', done: false }],
       repeats: [{ name: 'Gym', color: green, count: 2, ticks: 1, end: '2026-12-19' }] })
@@ -227,5 +227,43 @@ describe('8.4', () => {
     go('2026-12-18'); s.setOnboarded(true); s.saveGoals({ health: { '1yr': [{ text: 'Half', achieved: '2026-12-18' }] } }); s.setReminder({ on: true, time: '07:30' })
     const b = readBackup(makeBackup()); localStorage.removeItem('ns_goals'); restoreBackup(b)
     expect(s.getGoals().health['1yr'][0].achieved).toBe('2026-12-18'); expect(s.getReminder()).toEqual({ on: true, time: '07:30' })
+  })
+})
+
+describe('8.5', () => {
+  it('counts days in a row with anything done, with the same one-day pause as habits', () => {
+    go('2026-12-10'); const h = s.addHabit({ name: 'A', area: 'health' }), g = s.addHabit({ name: 'G', area: 'health', freq: 'count', count: 2, period: 'week' })
+    for (const d of ['2026-12-10', '2026-12-11', '2026-12-13']) s.toggleHabitForDay(h.id, d, true)
+    go('2026-12-14'); expect(s.getOverallStreak()).toEqual({ current: 3, best: 3, paused: false }) // today isn't a miss yet
+    go('2026-12-15'); expect(s.getOverallStreak()).toEqual({ current: 3, best: 3, paused: true })
+    s.addTick(g.id); expect(s.getOverallStreak()).toEqual({ current: 4, best: 4, paused: false })
+    go('2026-12-18'); expect(s.getOverallStreak()).toEqual({ current: 0, best: 4, paused: false })
+  })
+  it('ticks a weekly habit on an earlier day of the same week, at most 2 days back', () => {
+    go('2026-12-16'); const g = s.addHabit({ name: 'Gym', area: 'health', freq: 'count', count: 3, period: 'week' })
+    expect(s.getTickDays(habit(g.id))).toEqual([]) // made today
+    s.updateHabit(g.id, { ...habit(g.id), createdAt: undefined }); const all = s.getHabits(); all[0].createdAt = '2026-12-01'; localStorage.setItem('ns_habits', JSON.stringify(all))
+    expect(s.getTickDays(habit(g.id))).toEqual(['2026-12-14', '2026-12-15'])
+    s.addTick(g.id, '2026-12-14'); s.addTick(g.id); expect(s.getCountLog()[g.id]).toEqual(['2026-12-14', '2026-12-16'])
+    go('2026-12-21'); expect(s.getTickDays(habit(g.id))).toEqual(['2026-12-20']) // Monday of a new week: only Sunday is this week
+  })
+  it('edits a task', () => {
+    go('2026-12-18'); const t = s.addTask({ name: 'Call', area: 'health', due: '2026-12-18' })
+    s.updateTask(t.id, { name: 'Call dentist', area: 'career', due: '2026-12-21' }); expect(s.getTasks()[0]).toMatchObject({ name: 'Call dentist', area: 'career', due: '2026-12-21', done: false })
+  })
+  it('finishes the setup task once the tour is done and some vision is written, in either order', () => {
+    go('2026-12-18'); s.addSetupTask(); s.saveVision('health', 'Strong'); expect(s.getTasks()[0].done).toBe(false)
+    s.setTutorialDone(); expect(s.getTasks()[0]).toMatchObject({ done: true, completedAt: '2026-12-18' })
+    ;['ns_tasks', 'ns_vision', 'ns_tutorial_done'].forEach(k => localStorage.removeItem(k)); s.addSetupTask(); s.setTutorialDone(); expect(s.getTasks()[0].done).toBe(false); s.saveVision('career', ' '); expect(s.getTasks()[0].done).toBe(false)
+    s.saveVision('career', 'Builder'); expect(s.getTasks()[0].done).toBe(true)
+  })
+  it('asks for a vision from the day after setup, and waits 3 days after Not now', () => {
+    go('2026-12-18'); s.setOnboarded(true); expect(s.shouldNudgeVision()).toBe(false)
+    go('2026-12-19'); expect(s.shouldNudgeVision()).toBe(true); s.hideVisionNudge()
+    go('2026-12-21'); expect(s.shouldNudgeVision()).toBe(false); go('2026-12-22'); expect(s.shouldNudgeVision()).toBe(true)
+    s.saveVision('health', 'Strong'); expect(s.shouldNudgeVision()).toBe(false)
+  })
+  it('tells the widget to show only tasks when chosen', () => {
+    go('2026-12-18'); s.setWidgetShow('tasks'); expect(widgetData().show).toBe('tasks')
   })
 })

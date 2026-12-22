@@ -72,13 +72,15 @@ public class TodayWidget extends AppWidgetProvider {
     }
 
     private static void draw(Context context, AppWidgetManager manager, int id) {
-        boolean showTasks = prefs(context).getBoolean(TASKS_TAB + id, false);
+        boolean showTasks = prefs(context).getBoolean(TASKS_TAB + id, false), tasksOnly = false;
         JSONObject data = null;
         List<Row> open = new ArrayList<>(), done = new ArrayList<>();
         String saved = prefs(context).getString(DATA, null);
         if (saved != null) {
             try {
                 data = new JSONObject(saved);
+                tasksOnly = "tasks".equals(data.optString("show")); // chosen in the app's Settings
+                if (tasksOnly) showTasks = true;
                 if (showTasks) readTasks(data, open, done); else readHabits(data, open, done);
             } catch (JSONException e) {
                 data = null;
@@ -94,6 +96,7 @@ public class TodayWidget extends AppWidgetProvider {
 
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_today);
         views.setInt(R.id.widget_root, "setBackgroundResource", dark ? R.drawable.widget_bg_dark : R.drawable.widget_bg_light);
+        views.setViewVisibility(R.id.widget_tab_habits, tasksOnly ? android.view.View.GONE : android.view.View.VISIBLE);
         views.setInt(R.id.widget_tab_habits, "setBackgroundResource", showTasks ? 0 : tabOn);
         views.setInt(R.id.widget_tab_tasks, "setBackgroundResource", showTasks ? tabOn : 0);
         views.setTextColor(R.id.widget_tab_habits, showTasks ? hint : main);
