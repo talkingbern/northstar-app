@@ -1,5 +1,6 @@
 #!/bin/sh
 # Builds the Android app. Run with: npm run apk
+# "npm run apk:test" builds Northstar Test instead: a separate app with its own data, for trying things out.
 # Before each new version, raise versionCode in android/app/build.gradle by 1.
 # Uses the tools in ~/Android (Java 21, Node 22 and the Android SDK).
 set -e
@@ -14,6 +15,12 @@ if [ ! -f "$HOME/northstar-signing-key/key.properties" ]; then
   exit 1
 fi
 cd android
-sh ./gradlew assembleRelease
-cp app/build/outputs/apk/release/app-release.apk ../public/northstar.apk
-echo "Done: public/northstar.apk. Commit and push it to update the download link."
+if [ "$1" = "test" ]; then
+  sh ./gradlew assembleRelease -PtestApp
+  mkdir -p ../test-app && cp app/build/outputs/apk/release/app-release.apk ../test-app/northstar-test.apk
+  echo "Done: test-app/northstar-test.apk (not published)."
+else
+  sh ./gradlew assembleRelease
+  cp app/build/outputs/apk/release/app-release.apk ../public/northstar.apk
+  echo "Done: public/northstar.apk. Commit and push it to update the download link."
+fi

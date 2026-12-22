@@ -15,6 +15,10 @@ android {
         versionCode 5
         versionName "8.5"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        // "Northstar Test" (build with -PtestApp) installs next to the real app, with its own data
+        if (project.hasProperty('testApp')) applicationIdSuffix ".test"
+        resValue "string", "app_name", project.hasProperty('testApp') ? "Northstar Test" : "Northstar"
+        resValue "string", "title_activity_main", project.hasProperty('testApp') ? "Northstar Test" : "Northstar"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
