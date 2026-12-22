@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { getHabits, addHabit, updateHabit, deleteHabit, streakText, describeSchedule, getUser, setUser, getVision, saveVision } from "../store";
+import { getHabits, addHabit, updateHabit, deleteHabit, streakText, describeSchedule, getUser, setUser, getVision, saveVision, getReminder, setReminder } from "../store";
+import { isAndroidApp } from "../widget";
+import { askPermission } from "../reminders";
 import NorthstarLogo from "../NorthstarLogo";
 import { VISION_AREAS as AREAS, areaColor, areaLabel } from "../areas";
 import BackupCard from "./BackupCard";
@@ -16,7 +18,16 @@ export default function SettingsScreen({ theme, onBack }) {
   const [deleteConfirm, setDeleteConfirm] = useState(null);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [savedFeedback, setSavedFeedback] = useState(null);
+  const [reminder, setReminderState]    = useState(getReminder);
+  const [reminderMsg, setReminderMsg]   = useState("");
   const S = theme;
+
+  function saveReminder(r) { setReminder(r); setReminderState(r); }
+  async function toggleReminder() {
+    if (reminder.on) { saveReminder({ ...reminder, on:false }); setReminderMsg(""); return; }
+    if (await askPermission()) { saveReminder({ ...reminder, on:true }); setReminderMsg(""); }
+    else setReminderMsg("Android didn't allow notifications. Turn them on for Northstar in your phone's settings, then try again.");
+  }
 
   function handleAddHabit(h) { addHabit(h); setHabits(getHabits()); setShowAddHabit(false); }
   function handleEditHabit(h) { updateHabit(editingId, h); setHabits(getHabits()); setEditingId(null); }
@@ -111,6 +122,25 @@ export default function SettingsScreen({ theme, onBack }) {
           );
         })}
       </div>
+
+      {/* Daily reminder, Android app only */}
+      {isAndroidApp() && (<>
+        <div style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:S.textHint, textTransform:"uppercase", padding:"18px 20px 8px" }}>Daily reminder</div>
+        <div style={{ background:S.card, border:`0.5px solid ${S.border}`, borderRadius:12, margin:"0 16px", padding:14 }}>
+          <div style={{ display:"flex", alignItems:"center", gap:12 }}>
+            <div style={{ flex:1, fontSize:12, color:S.textSecondary, lineHeight:1.5 }}>One reminder a day, only if habits are left. It shows the goal they're for.</div>
+            <button role="switch" aria-checked={reminder.on} aria-label="Daily reminder" onClick={toggleReminder} style={{ width:48, height:28, borderRadius:14, border:"none", background:reminder.on ? S.accent : S.borderMed, position:"relative", cursor:"pointer", flexShrink:0 }}>
+              <span style={{ position:"absolute", top:3, left:reminder.on ? 23 : 3, width:22, height:22, borderRadius:"50%", background:S.card, transition:"left 0.15s" }}/>
+            </button>
+          </div>
+          {reminder.on && (
+            <label style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginTop:12, fontSize:13, color:S.textPrimary }}>At
+              <input type="time" value={reminder.time} onChange={e => e.target.value && saveReminder({ ...reminder, time:e.target.value })} style={{ background:S.surface, border:`0.5px solid ${S.borderMed}`, borderRadius:8, padding:"7px 10px", fontSize:14, color:S.textPrimary, fontFamily:"inherit" }}/>
+            </label>
+          )}
+          {reminderMsg && <div role="alert" style={{ fontSize:12, color:S.amber, marginTop:10, lineHeight:1.5 }}>{reminderMsg}</div>}
+        </div>
+      </>)}
 
       {/* Habits */}
       <div style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:S.textHint, textTransform:"uppercase", padding:"18px 20px 8px", display:"flex", justifyContent:"space-between", alignItems:"center" }}>

@@ -8,6 +8,8 @@ import SettingsScreen from "./screens/SettingsScreen";
 import NorthstarLogo from "./NorthstarLogo";
 import { makeTheme } from "./theme";
 import { Sheet } from "./ui";
+import WeekRecap from "./WeekRecap";
+import { isAndroidApp } from "./widget";
 import {
   isOnboarded, getThemePref, setThemePref, 
   getDueMessages, markMessageRead, shouldShowWeeklyCheckin,
@@ -33,12 +35,13 @@ const TUTORIAL_STEPS = [
   { screen:"progress",                title:"Look back at any day",      body:"Tap a day on the graph to see what you did, and add a note to it. Tap the month or year above the graph to jump around." },
   { screen:"inspire",                 title:"When you need a push",      body:"A new quote and new videos every day, plus your notes and messages to your future self." },
 ];
-// Short version, shown once to people who already used the app before v8
+// Short tour of what's new, shown once to people who used the app before 8.4
 const WHATS_NEW_STEPS = [
-  { screen:"habits",   pane:"tasks",  title:"New: a few times a week",   body:"Set a habit like gym 3 times a week with 'X times' in Settings. It lives here under Tasks, with a checkbox for each time. You can edit your habits now too." },
-  { screen:"vision",   pane:"goals",  title:"Goals moved in with Vision", body:"Swipe between Vision and Goals, just like Habits and Tasks. All your goals are still here." },
-  { screen:"progress",                title:"Notes on any day",          body:"Tap a day on the graph to add a note to it. Tap the month or year above the graph to jump anywhere." },
-  { screen:"inspire",                 title:"A fresh Inspire",           body:"One quote a day, new videos daily, and quotes by theme when you need them." },
+  { screen:"habits",   pane:"habits", title:"Forgot to tick something?", body:"You can now fix yesterday and the day before. Look for the Yesterday card here, or tap a recent day in Progress." },
+  { screen:"vision",   pane:"vision", title:"Proof you're getting there", body:"Open a life area to see everything you've done toward that part of your vision." },
+  { screen:"vision",   pane:"goals",  title:"Goals that do something",  body:"Open a life area to see the habits behind each goal, how consistent you've been, and mark a goal achieved." },
+  { screen:"progress",                title:"Your last 7 days",          body:"A short recap of your week, any time. It also comes with the Sunday check-in." },
+  ...(isAndroidApp() ? [{ screen:"habits", pane:"habits", title:"A daily reminder, if you want one", body:"Turn it on in Settings and pick a time. One a day at most, and none once today's habits are done." }] : []),
 ];
 
 // Weekly check-in faces, 1 (rough) to 5 (great)
@@ -165,10 +168,11 @@ export default function App() {
       {/* Weekly check-in */}
       {showCheckin && !dueMessage && (
         <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.6)", zIndex:200, display:"flex", alignItems:"flex-end", justifyContent:"center" }}>
-          <div style={{ background:T.card, borderRadius:"16px 16px 0 0", padding:24, width:"100%", maxWidth:480 }}>
+          <div style={{ background:T.card, borderRadius:"16px 16px 0 0", padding:24, width:"100%", maxWidth:480, maxHeight:"90vh", overflowY:"auto" }}>
             <div style={{ fontSize:18, fontWeight:600, color:T.textPrimary, marginBottom:4, display:"flex", alignItems:"center", gap:10 }}>
               <NorthstarLogo size={22} isDark={T.isDark}/> Weekly check-in
             </div>
+            <div style={{ margin:"4px 0 16px" }}><WeekRecap theme={T}/></div>
             <div style={{ fontSize:13, color:T.textSecondary, marginBottom:20 }}>How was your week overall?</div>
             <div style={{ display:"flex", gap:10, marginBottom:16, justifyContent:"center" }}>
               {[1,2,3,4,5].map(r => (

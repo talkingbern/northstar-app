@@ -1,8 +1,9 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   getHabits, getTasks, addTask, deleteTask, completeTask, uncompleteTask, postponeTask,
   toggleHabitForDay, getHabitLog, today, addDays, parseDate, isHabitScheduled, getDayStats, getStreak, streakText, checkAndAddCelebration,
-  getVisionOfTheDay, hideVisionCardToday, addTick, removeTick, getPeriodStatus, timesText, getGoals, getHabitGoal
+  getVisionOfTheDay, hideVisionCardToday, addTick, removeTick, getPeriodStatus, timesText, getGoals, getHabitGoal,
+  getStreakInfo, getYesterdayMissed, hideYesterday, setHabitDone, checkDayComplete, getDaysShowedUp, getAreaProof
 } from "../store";
 import NorthstarLogo from "../NorthstarLogo";
 import { VISION_AREAS, areaColor as colorOf, areaLabel } from "../areas";
@@ -30,6 +31,11 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, pane
   const [openRepeat, setOpenRepeat] = useState(null); // habit id whose checkboxes are showing
   const [celebration, setCelebration] = useState(null);
   const [shareVisible, setShareVisible] = useState(false);
+  const [dayDone, setDayDone] = useState(null); // vision line shown when all of today's habits are done
+  const [toast, setToast] = useState(null);
+  const [yList, setYList] = useState(getYesterdayMissed); // yesterday's unticked habits, kept while being fixed
+  const [showYesterday, setShowYesterday] = useState(false);
+  const shownFor = useRef(today()); // the day yList belongs to
 
   const [todayStr, setTodayStr] = useState(today);
   const dateObj = parseDate(todayStr);
@@ -37,7 +43,11 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, pane
   const dateLabel = dateObj.toLocaleDateString("en-US", { month:"long", day:"numeric" });
 
   const [vision, setVision] = useState(() => getVisionOfTheDay(VISION_AREAS.map(a => a.id)));
-  function reload() { setTodayStr(today()); setVision(getVisionOfTheDay(VISION_AREAS.map(a => a.id))); setHabits(getHabits()); setTasks(getTasks()); setHabitLog(getHabitLog()); }
+  function reload() {
+    setTodayStr(today()); setVision(getVisionOfTheDay(VISION_AREAS.map(a => a.id))); setHabits(getHabits()); setTasks(getTasks()); setHabitLog(getHabitLog());
+    if (shownFor.current !== today()) { shownFor.current = today(); setYList(getYesterdayMissed()); setShowYesterday(false); }
+  }
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 4500); return () => clearTimeout(t); }, [toast]);
   // Refresh when the app is reopened, so a new day starts fresh
   useEffect(() => {
     const onShow = () => { if (!document.hidden) reload(); };
@@ -60,16 +70,20 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, pane
 
   function handleToggleHabit(id) {
     const wasDone = isHabitDone(id);
+    const before = getStreakInfo(habits.find(h => h.id === id) || { id });
     toggleHabitForDay(id, todayStr, !wasDone);
     reload();
-    if (!wasDone) {
-      const updated = getHabits().find(h=>h.id===id);
-      if (updated) {
-        const milestone = checkAndAddCelebration(id, getStreak(updated));
-        if (milestone) setCelebration({ habit:updated.name, streak:milestone });
-      }
-    }
+    if (wasDone) return;
+    const updated = getHabits().find(h=>h.id===id);
+    if (!updated) return;
+    const milestone = checkAndAddCelebration(id, getStreak(updated));
+    const finished = checkDayComplete();
+    if (milestone) setCelebration({ habit:updated.name, streak:milestone });
+    else if (finished) setDayDone(getVisionOfTheDay(VISION_AREAS.map(a => a.id)));
+    else if (before.paused) setToast("You came back after a missed day. Your streak keeps going.");
+    else if (!before.current && before.best >= 3) setToast("Day 1 again. Starting over is the hardest part, and you just did it.");
   }
+  function handleYesterday(id, done) { setHabitDone(id, addDays(todayStr, -1), done); reload(); }
   function handleCompleteTask(id) { completeTask(id); reload(); }
   function handleUncompleteTask(id) { uncompleteTask(id); reload(); }
   function handleDeleteTask(id) { deleteTask(id); reload(); }
@@ -103,6 +117,10 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, pane
   const S = theme;
 
   const goals = getGoals();
+  const showedUp = getDaysShowedUp();
+  const proof = vision ? getAreaProof(vision.areaId) : null;
+  const yesterday = addDays(todayStr, -1), yLog = habitLog[yesterday] || {};
+  const yLeft = yList.filter(h => !yLog[h.id]).length;
   function goalLine(h) { // the "why" under a habit
     const goal = getHabitGoal(h, goals);
     return goal && <div style={{ fontSize:12, color:S.textSecondary, marginTop:2, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>For: {goal}</div>;
@@ -192,6 +210,23 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, pane
         </div>
       )}
 
+      {/* All of today's habits done */}
+      {dayDone !== null && !celebration && (
+        <div onClick={() => setDayDone(null)} style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.7)", zIndex:200, display:"flex", alignItems:"center", justifyContent:"center", padding:24 }}>
+          <div role="dialog" aria-label="Today's habits are done" onClick={e => e.stopPropagation()} style={{ background:S.card, borderRadius:16, padding:28, textAlign:"center", maxWidth:320, width:"100%", animation:"ns-pop 0.35s ease-out" }}>
+            <div style={{ display:"inline-block", animation:"ns-spin 0.9s ease-out" }}><NorthstarLogo size={56} isDark={S.isDark}/></div>
+            <h2 style={{ fontSize:22, fontWeight:600, color:S.textPrimary, margin:"12px 0 8px" }}>Today's habits are done</h2>
+            {dayDone?.text && <p style={{ fontSize:14, color:S.textSecondary, lineHeight:1.6, fontStyle:"italic", marginBottom:12 }}>"{dayDone.text}"</p>}
+            <p style={{ fontSize:13, color:S.textHint, marginBottom:20 }}>That's one more day closer. You've shown up on {getDaysShowedUp()} day{getDaysShowedUp() === 1 ? "" : "s"} so far.</p>
+            <button onClick={() => setDayDone(null)} style={{ width:"100%", padding:12, background:S.accent, color:S.accentBg, border:"none", borderRadius:10, fontSize:14, fontWeight:600, cursor:"pointer", fontFamily:"inherit" }}>Nice</button>
+          </div>
+          <style>{"@keyframes ns-pop{from{transform:scale(0.85);opacity:0}to{transform:scale(1);opacity:1}}@keyframes ns-spin{from{transform:rotate(-90deg) scale(0.4)}to{transform:rotate(0) scale(1)}}"}</style>
+        </div>
+      )}
+      {toast && (
+        <div role="status" onClick={() => setToast(null)} style={{ position:"fixed", left:16, right:16, bottom:84, zIndex:120, background:S.textPrimary, color:S.card, borderRadius:12, padding:"12px 14px", fontSize:13, lineHeight:1.5, boxShadow:"0 6px 24px rgba(0,0,0,0.3)" }}>{toast}</div>
+      )}
+
       {/* Share overlay */}
       {shareVisible && (
         <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.7)", zIndex:200, display:"flex", alignItems:"center", justifyContent:"center", padding:24 }}>
@@ -247,6 +282,7 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, pane
         <div style={{ height:7, background:S.border, borderRadius:4 }}>
           <div style={{ height:7, borderRadius:4, background:S.accent, width:`${pct}%`, transition:"width 0.35s" }}/>
         </div>
+        {showedUp > 0 && <div style={{ fontSize:12, color:S.textHint, marginTop:8 }}>You've shown up on {showedUp} day{showedUp === 1 ? "" : "s"}</div>}
       </div>
 
       {/* One vision statement a day */}
@@ -255,8 +291,37 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, pane
           <button onClick={onOpenVision} style={{ flex:1, minWidth:0, textAlign:"left", background:"none", border:"none", cursor:"pointer", padding:"12px 0 13px 14px" }}>
             <div style={{ display:"flex", alignItems:"center", gap:6, fontSize:11, fontWeight:500, color:areaColor(vision.areaId), marginBottom:5 }}><Icon name={vision.areaId} size={14}/>Your 4-year vision: {areaLabel(vision.areaId)}</div>
             <div style={{ fontSize:14, color:S.textPrimary, lineHeight:1.5, display:"-webkit-box", WebkitLineClamp:3, WebkitBoxOrient:"vertical", overflow:"hidden" }}>{vision.text}</div>
+            {proof?.total > 0 && <div style={{ fontSize:12, color:S.textSecondary, marginTop:6 }}>Done toward this so far: {proof.total} time{proof.total === 1 ? "" : "s"}</div>}
           </button>
           <IconButton icon="x" label="Hide for today" size={14} color={S.textHint} onClick={()=>{ hideVisionCardToday(); setVision(null); }}/>
+        </div>
+      )}
+
+      {/* Forgot to tick something yesterday? */}
+      {yList.length > 0 && (
+        <div style={{ margin:"12px 16px 0", background:S.card, border:`0.5px solid ${S.borderMed}`, borderRadius:12 }}>
+          <div style={{ display:"flex", alignItems:"center" }}>
+            <button onClick={() => setShowYesterday(v => !v)} aria-expanded={showYesterday} style={{ flex:1, display:"flex", alignItems:"center", gap:8, textAlign:"left", background:"none", border:"none", cursor:"pointer", padding:"11px 0 11px 14px", fontSize:13, color:S.textSecondary }}>
+              <Icon name="left" size={14} color={S.amber}/>
+              <span style={{ flex:1 }}>{yLeft ? `Yesterday: ${yLeft} not ticked. Did you do ${yLeft === 1 ? "it" : "any"}?` : "Yesterday is up to date."}</span>
+              <span style={{ color:S.textHint, transform:showYesterday?"rotate(180deg)":"none" }}><Icon name="down" size={14}/></span>
+            </button>
+            <IconButton icon="x" label="Hide yesterday" size={14} color={S.textHint} onClick={() => { hideYesterday(); setYList([]); }}/>
+          </div>
+          {showYesterday && (
+            <div style={{ padding:"0 14px 12px" }}>
+              {yList.map(h => {
+                const on = !!yLog[h.id], c = areaColor(h.area);
+                return (
+                  <button key={h.id} role="checkbox" aria-checked={on} aria-label={`${h.name}, yesterday`} onClick={() => handleYesterday(h.id, !on)} style={{ width:"100%", display:"flex", alignItems:"center", gap:10, padding:"8px 0", background:"none", border:"none", borderTop:`0.5px solid ${S.border}`, cursor:"pointer", textAlign:"left" }}>
+                    <span style={{ width:20, height:20, borderRadius:"50%", border:`1.5px solid ${on?c:S.borderMed}`, background:on?c:"transparent", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>{on && <Icon name="check" size={12} color={S.card} width={3}/>}</span>
+                    <span style={{ fontSize:13, color:S.textPrimary }}>{h.name}</span>
+                  </button>
+                );
+              })}
+              <div style={{ fontSize:11, color:S.textHint, marginTop:6 }}>Only tick what you really did. You can also fix the last 2 days in Progress.</div>
+            </div>
+          )}
         </div>
       )}
 

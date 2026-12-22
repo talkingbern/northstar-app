@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { saveGoals } from "../store";
+import { saveGoals, setGoalAchieved, getGoalHabits, getConsistency, parseDate } from "../store";
 import { VISION_AREAS as AREAS } from "../areas";
 import { AreaBadge, Icon, IconButton } from "../ui";
 
@@ -24,13 +24,14 @@ const TIERS = [
 const DOT_COLORS = { "1yr":"accent", "6mo":"blue", "custom":"amber" };
 
 // The Goals side of the Vision screen
-export default function GoalsPane({ theme, goals, setGoals, visions, totalGoals, areasInProgress }) {
+export default function GoalsPane({ theme, goals, setGoals, visions, totalGoals }) {
   const [openArea, setOpenArea] = useState(null);
   const [openForms, setOpenForms] = useState({});
   const [inputs, setInputs]     = useState({});
   const [customN, setCustomN]   = useState({});
   const [customU, setCustomU]   = useState({});
   const [activeTip, setActiveTip] = useState(null);
+  const [justAchieved, setJustAchieved] = useState(null); // goal text, for a short message
   const S = theme;
 
   function getAreaGoals(aId, tier) { return (goals[aId] || {})[tier] || []; }
@@ -47,6 +48,13 @@ export default function GoalsPane({ theme, goals, setGoals, visions, totalGoals,
     setOpenForms(f => ({...f,[key]:false}));
   }
 
+  function achieve(aId, tier, idx, on) {
+    setGoals(setGoalAchieved(aId, tier, idx, on));
+    setJustAchieved(on ? (goals[aId]?.[tier]?.[idx]?.text || null) : null);
+  }
+  const allGoals = Object.values(goals).flatMap(a => Object.values(a).flat());
+  const achievedCount = allGoals.filter(g => g.achieved).length;
+
   function delGoal(aId, tier, idx) {
     const next = { ...goals, [aId]: { ...(goals[aId]||{}), [tier]: getAreaGoals(aId,tier).filter((_,i)=>i!==idx) }};
     persistGoals(next);
@@ -55,7 +63,7 @@ export default function GoalsPane({ theme, goals, setGoals, visions, totalGoals,
   return (
     <div>
       <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, margin:"0 16px" }}>
-        {[{num:totalGoals,lbl:"Goals set"},{num:`${areasInProgress} of 6`,lbl:"Areas in progress"}].map(s=>(
+        {[{num:totalGoals,lbl:"Goals set"},{num:achievedCount,lbl:"Achieved"}].map(s=>(
           <div key={s.lbl} style={{ background:S.surface, borderRadius:8, padding:"12px 14px" }}>
             <div style={{ fontSize:22, fontWeight:500, color:S.textPrimary }}>{s.num}</div>
             <div style={{ fontSize:12, color:S.textSecondary, marginTop:1 }}>{s.lbl}</div>
@@ -111,13 +119,42 @@ export default function GoalsPane({ theme, goals, setGoals, visions, totalGoals,
                             <span style={{ padding:"3px 9px", borderRadius:20, fontSize:11, fontWeight:500, background:S[tier.badgeBgKey], color:S[tier.badgeColorKey], whiteSpace:"nowrap" }}>{tier.label}</span>
                             <div style={{ flex:1, height:0.5, background:S.borderMed }}/>
                           </div>
-                          {tierGoals.map((g,i) => (
-                            <div key={i} style={{ background:S.surface, borderRadius:8, padding:"9px 11px", marginBottom:6, display:"flex", gap:9, alignItems:"flex-start" }}>
-                              <div style={{ width:7, height:7, borderRadius:"50%", background:S[DOT_COLORS[tier.id]], flexShrink:0, marginTop:4 }}/>
-                              <div style={{ flex:1, fontSize:13, color:S.textPrimary, lineHeight:1.45 }}>{g.text}{tier.id==="custom" && g.label && <span style={{ color:S.textHint }}> · {g.label}</span>}</div>
-                              <IconButton icon="x" label="Delete goal" size={13} color={S.textHint} onClick={() => delGoal(area.id,tier.id,i)}/>
+                          {tierGoals.map((g,i) => {
+                            const linked = getGoalHabits(area.id, g.text, goals);
+                            return (
+                            <div key={i} style={{ background:S.surface, borderRadius:8, padding:"9px 11px", marginBottom:6 }}>
+                              <div style={{ display:"flex", gap:9, alignItems:"flex-start" }}>
+                                {g.achieved
+                                  ? <span style={{ marginTop:1 }}><Icon name="check" size={14} color={S.accent} width={3}/></span>
+                                  : <div style={{ width:7, height:7, borderRadius:"50%", background:S[DOT_COLORS[tier.id]], flexShrink:0, marginTop:4 }}/>}
+                                <div style={{ flex:1, fontSize:13, color:S.textPrimary, lineHeight:1.45 }}>{g.text}{tier.id==="custom" && g.label && <span style={{ color:S.textHint }}> · {g.label}</span>}</div>
+                                <IconButton icon="x" label="Delete goal" size={13} color={S.textHint} onClick={() => delGoal(area.id,tier.id,i)}/>
+                              </div>
+                              {g.achieved ? (
+                                <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", fontSize:12, color:S.accent, marginTop:6, paddingLeft:23 }}>
+                                  <span>Achieved {parseDate(g.achieved).toLocaleDateString("en-US", { month:"short", day:"numeric", year:"numeric" })}</span>
+                                  <button onClick={() => achieve(area.id,tier.id,i,false)} style={{ background:"none", border:"none", color:S.textHint, fontSize:12, cursor:"pointer", padding:"4px 0" }}>Undo</button>
+                                </div>
+                              ) : (
+                                <div style={{ paddingLeft:16, marginTop:6 }}>
+                                  {linked.length === 0
+                                    ? <div style={{ fontSize:12, color:S.textHint, lineHeight:1.5 }}>No habits for this goal yet. Pick this goal when you add or edit a habit in Settings.</div>
+                                    : linked.map(h => {
+                                        const pct = getConsistency(h);
+                                        return (
+                                          <div key={h.id} style={{ marginBottom:6 }}>
+                                            <div style={{ display:"flex", justifyContent:"space-between", fontSize:12, color:S.textSecondary, marginBottom:3 }}><span>{h.name}</span><span>{pct === null ? "Just started" : `${pct}% in the last 30 days`}</span></div>
+                                            <div style={{ height:4, background:S.border, borderRadius:2 }}><div style={{ height:4, borderRadius:2, background:S.accent, width:`${pct || 0}%` }}/></div>
+                                          </div>
+                                        );
+                                      })}
+                                  <button onClick={() => achieve(area.id,tier.id,i,true)} style={{ marginTop:4, padding:"6px 10px", background:"none", border:`0.5px solid ${S.borderMed}`, borderRadius:6, fontSize:12, color:S.textSecondary, cursor:"pointer" }}>Mark achieved</button>
+                                </div>
+                              )}
+                              {justAchieved === g.text && g.achieved && <div role="status" style={{ fontSize:12, color:S.textPrimary, marginTop:8, paddingLeft:23, lineHeight:1.5 }}>Well done. That's a real step toward your 4-year vision.</div>}
                             </div>
-                          ))}
+                            );
+                          })}
                           {!isFormOpen ? (
                             <button onClick={() => setOpenForms(f=>({...f,[formKey]:true}))} style={{ width:"100%", padding:8, background:"none", border:`0.5px dashed ${S.borderMed}`, borderRadius:8, fontSize:12, color:S.textHint, cursor:"pointer", fontFamily:"inherit" }}>
                               + Add {tier.label} goal

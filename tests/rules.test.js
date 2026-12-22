@@ -4,6 +4,7 @@ import * as s from '../src/store'
 import { QUOTES, THEMES, quoteForDay, videosForDay } from '../src/quotes'
 import { widgetData } from '../src/widget'
 import { makeBackup, readBackup, restoreBackup } from '../src/backup'
+import { planReminders } from '../src/reminders'
 
 const go = (date, hour = 10) => { const d = s.parseDate(date); d.setHours(hour); vi.setSystemTime(d) }
 const score = date => { const d = s.getDayStats(date); return `${d.done}/${d.total}` }
@@ -172,5 +173,59 @@ describe('damaged storage', () => {
   it('falls back instead of crashing', () => {
     go('2026-12-18'); for (const k of ['ns_habits', 'ns_tasks', 'ns_notes', 'ns_vision', 'ns_habit_log', 'ns_goals']) localStorage.setItem(k, 'null')
     expect(score('2026-12-18')).toBe('0/0'); expect(s.getOnboardingScore()).toBe(0)
+  })
+})
+
+describe('8.4', () => {
+  it('lets today and the 2 days before be changed, nothing older and nothing ahead', () => {
+    go('2026-12-18'); const h = s.addHabit({ name: 'Run', area: 'health' }); go('2026-12-22')
+    expect(['2026-12-23', '2026-12-22', '2026-12-21', '2026-12-20', '2026-12-19'].map(s.canEditDay)).toEqual([false, true, true, true, false])
+    expect(s.setHabitDone(h.id, '2026-12-19', true)).toBe(false); expect(s.setHabitDone(h.id, '2026-12-21', true)).toBe(true)
+    expect(s.getHabitLog()).toEqual({ '2026-12-21': { [h.id]: true } }); expect(s.getStreak(habit(h.id))).toBe(1)
+  })
+  it('lists yesterday\'s unticked habits until hidden for the day', () => {
+    go('2026-12-18'); const a = s.addHabit({ name: 'A', area: 'health' }), b = s.addHabit({ name: 'B', area: 'health' }); s.toggleHabitForDay(a.id, '2026-12-18', true)
+    go('2026-12-19'); expect(s.getYesterdayMissed().map(h => h.name)).toEqual(['B']); s.hideYesterday(); expect(s.getYesterdayMissed()).toEqual([])
+    go('2026-12-20'); expect(s.getYesterdayMissed().map(h => h.name)).toEqual(['A', 'B']); void b
+  })
+  it('counts days shown up, and celebrates a finished day once', () => {
+    go('2026-12-18'); const a = s.addHabit({ name: 'A', area: 'health' }), g = s.addHabit({ name: 'G', area: 'health', freq: 'count', count: 2, period: 'week' })
+    s.addTick(g.id); go('2026-12-19'); s.toggleHabitForDay(a.id, '2026-12-19', true); const t = s.addTask({ name: 'T', area: 'career', due: '2026-12-25' }); go('2026-12-21'); s.completeTask(t.id)
+    expect(s.getDaysShowedUp()).toBe(3); s.toggleHabitForDay(a.id, '2026-12-21', true); expect(s.checkDayComplete()).toBe(true); expect(s.checkDayComplete()).toBe(false)
+  })
+  it('adds up proof per life area, and consistency over the last 30 days', () => {
+    go('2026-12-01'); const a = s.addHabit({ name: 'Run', area: 'health', freq: 'days', days: [1, 3, 5] }), g = s.addHabit({ name: 'Gym', area: 'health', freq: 'count', count: 2, period: 'week' })
+    for (const d of ['2026-12-02', '2026-12-04', '2026-12-07']) s.toggleHabitForDay(a.id, d, true)
+    go('2026-12-08'); s.addTick(g.id); s.addTick(g.id); const t = s.addTask({ name: 'Shoes', area: 'health', due: '2026-12-08' }); s.completeTask(t.id)
+    go('2026-12-15')
+    expect(s.getAreaProof('health')).toEqual({ items: [{ name: 'Run', count: 3 }, { name: 'Gym', count: 2 }], tasks: 1, total: 6, since: '2026-12-01' })
+    expect(s.getConsistency(habit(a.id))).toBe(50) // 3 of 6 scheduled days (Dec 2, 4, 7, 9, 11, 14)
+    expect(s.getConsistency(habit(g.id))).toBe(50) // 2 ticks where 2 a week over 2 weeks = 4 were expected
+  })
+  it('marks a goal achieved and links it to its habits', () => {
+    go('2026-12-18'); s.saveGoals({ health: { '1yr': [{ text: 'Half', label: '1 year' }] } }); const h = s.addHabit({ name: 'Run', area: 'health' }); s.addHabit({ name: 'Code', area: 'career' })
+    expect(s.getGoalHabits('health', 'Half').map(x => x.id)).toEqual([h.id])
+    s.setGoalAchieved('health', '1yr', 0, true); expect(s.getGoals().health['1yr'][0].achieved).toBe('2026-12-18')
+    s.setGoalAchieved('health', '1yr', 0, false); expect(s.getGoals().health['1yr'][0]).toEqual({ text: 'Half', label: '1 year' })
+  })
+  it('recaps the 7 days before today', () => {
+    go('2026-12-10'); s.saveGoals({ health: { '1yr': [{ text: 'Half' }] } }); const a = s.addHabit({ name: 'Run', area: 'health' }); s.addHabit({ name: 'Read', area: 'hobbies' })
+    for (const d of ['2026-12-12', '2026-12-13', '2026-12-17', '2026-12-18']) s.toggleHabitForDay(a.id, d, true)
+    go('2026-12-18')
+    expect(s.getWeekRecap()).toMatchObject({ start: '2026-12-11', end: '2026-12-17', showedUp: 3, habitTimes: 3, tasksDone: 0, best: { name: 'Run', times: 3 }, goalsMoved: ['Half'], pct: 21 })
+  })
+  it('plans at most one reminder a day, skips today once it is done, and uses the goal', () => {
+    go('2026-12-18', 9); s.saveGoals({ health: { '1yr': [{ text: 'Half' }] } }); const a = s.addHabit({ name: 'Run', area: 'health' }); s.addHabit({ name: 'Read', area: 'hobbies', freq: 'days', days: [1] })
+    expect(planReminders()).toEqual([])
+    s.setReminder({ on: true, time: '20:00' }); let list = planReminders()
+    expect(list).toHaveLength(7); expect(list[0]).toMatchObject({ title: '1 left today: Run', body: 'For: Half' }); expect(list[3].title).toBe('Today: Run and 1 more')
+    expect(list[0].schedule.at.getHours()).toBe(20); expect(list.every(n => n.isExactNotification === false)).toBe(true)
+    s.toggleHabitForDay(a.id, '2026-12-18', true); list = planReminders(); expect(list).toHaveLength(6); expect(list[0].title).toBe('Today: Run')
+    go('2026-12-18', 21); s.toggleHabitForDay(a.id, '2026-12-18', false); expect(planReminders()[0].title).toBe('Today: Run')
+  })
+  it('keeps new 8.4 data in backups', () => {
+    go('2026-12-18'); s.setOnboarded(true); s.saveGoals({ health: { '1yr': [{ text: 'Half', achieved: '2026-12-18' }] } }); s.setReminder({ on: true, time: '07:30' })
+    const b = readBackup(makeBackup()); localStorage.removeItem('ns_goals'); restoreBackup(b)
+    expect(s.getGoals().health['1yr'][0].achieved).toBe('2026-12-18'); expect(s.getReminder()).toEqual({ on: true, time: '07:30' })
   })
 })

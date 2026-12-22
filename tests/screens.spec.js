@@ -17,7 +17,7 @@ test('onboarding saves habits with their days, then shows the tutorial', async (
 })
 
 test('existing users see what is new once', async ({ open }) => {
-  const d = sampleData(); delete d.ns_tutorial_v8; const p = await open(d)
+  const d = sampleData(); delete d.ns_tutorial_v84; const p = await open(d)
   for (let i = 1; i <= 4; i++) { await expect(p.getByText(`What's new ${i} of 4`)).toBeVisible(); await button(p, i < 4 ? 'Next →' : 'Done').click() }
   await p.reload(); await expect(button(p, 'Today')).toBeVisible(); await expect(p.getByText(/^What's new/)).toHaveCount(0)
 })
@@ -89,7 +89,7 @@ test('a habit shows the goal it is for, on Habits and Tasks', async ({ open }) =
 })
 
 test('inside the Android app, every change reaches the widget', async ({ open, page }) => {
-  await page.addInitScript(() => { window.sent = []; window.Capacitor = { isNativePlatform: () => true, nativePromise: async (...a) => { window.sent.push(a) } } })
+  await page.addInitScript(() => { window.sent = []; window.androidBridge = { postMessage() {} }; window.Capacitor = { nativePromise: async (...a) => { if (a[0] === 'Widget') window.sent.push(a) } } })
   const p = await open(), last = () => p.evaluate(() => { const [plugin, method, o] = window.sent.at(-1) || []; return o && [plugin, method, JSON.parse(o.data).habits.map(h => h.done)] })
   await expect.poll(last).toEqual(['Widget', 'update', [false, false]]); await p.getByText('Exercise').click(); await expect.poll(last).toEqual(['Widget', 'update', [true, false]])
   await button(p, /Edit in Settings/).click(); await expect(button(p, 'Save backup')).toHaveCount(0); await expect(button(p, 'Copy as text')).toBeVisible()
@@ -137,6 +137,69 @@ const visitAll = async p => {
   await button(p, /^All time/).last().click(); await fits(p); await tab(p, 'Inspire'); await fits(p); await tab(p, 'Vision'); await fits(p); await button(p, /^Goals/).click(); await fits(p); await button(p, 'Settings').click(); await fits(p)
 }
 test('every screen works with nothing in it', async ({ open }) => {
-  const p = await open({ ns_onboarded: true, ns_onboarded_at: ago(0), ns_tutorial_done: true, ns_tutorial_v8: true }); await expect(p.getByText('No habits yet', { exact: false })).toBeVisible(); await visitAll(p)
+  const p = await open({ ns_onboarded: true, ns_onboarded_at: ago(0), ns_tutorial_done: true, ns_tutorial_v8: true, ns_tutorial_v84: true }); await expect(p.getByText('No habits yet', { exact: false })).toBeVisible(); await visitAll(p)
 })
 test('every screen works if the phone clock was set back', async ({ open }) => { await visitAll(await open(sampleData(), new Date(2026, 5, 1, 10))) })
+
+// ─── 8.4 ──────────────────────────────────────────────────────────────────────
+test('yesterday: fix a forgotten habit from Today, then from Progress, but not 3 days back', async ({ open }) => {
+  const d = sampleData(); d.ns_habit_log[ago(1)] = {}; const p = await open(d)
+  await button(p, /Yesterday: 1 not ticked/).click(); await p.getByRole('checkbox', { name: 'Exercise, yesterday' }).click()
+  await expect(p.getByText('Yesterday is up to date.')).toBeVisible(); expect((await saved(p, 'ns_habit_log'))[ago(1)]).toEqual({ 1: true })
+  await expect(p.getByText('5 day streak', { exact: true })).toBeVisible(); await button(p, 'Hide yesterday').click(); await p.reload(); await expect(button(p, 'Today')).toBeVisible(); await expect(p.getByText(/^Yesterday/)).toHaveCount(0)
+  await tab(p, 'Progress'); await button(p, 'Week').click()
+  const bars = p.locator('span', { hasText: /^[SMTWF]$/ }); await bars.nth(4).click() // Thursday Dec 17 = yesterday
+  await p.getByRole('checkbox', { name: /Exercise, Thursday/ }).click(); expect((await saved(p, 'ns_habit_log'))[ago(1)]).toEqual({ 1: false })
+  await bars.nth(2).click(); await expect(p.getByText("Days older than 2 days can't be changed.")).toBeVisible(); await expect(p.getByRole('checkbox', { name: /Tuesday/ })).toHaveCount(0)
+})
+
+test('finishing the day celebrates once, and coming back after a miss says so', async ({ open }) => {
+  const d = sampleData(); d.ns_habit_log[ago(1)] = {}; const p = await open(d)
+  await p.getByText('Exercise').click(); await expect(p.getByRole('status')).toContainText('You came back'); await fits(p)
+  await p.getByText('Read', { exact: true }).click(); const done = p.getByRole('dialog', { name: "Today's habits are done" })
+  await expect(done).toBeVisible(); await expect(done).toContainText(/shown up on \d+ days/); await fits(p); await button(p, 'Nice').click()
+  await p.getByText('Read', { exact: true }).click(); await p.getByText('Read', { exact: true }).click(); await expect(done).toHaveCount(0)
+  await expect(p.getByText(/You've shown up on \d+ days/)).toBeVisible()
+})
+
+test('goals show their habits, can be achieved and undone; vision shows proof', async ({ open }) => {
+  const d = sampleData(); d.ns_goals.health = { '1yr': [{ text: 'Run a half-marathon', label: '1 year' }] }; const p = await open(d)
+  await tab(p, 'Vision'); await p.getByText('Health & Fitness').click(); await expect(p.getByText('Proof so far')).toBeVisible(); await expect(p.getByText(/^Exercise: \d+ times$/)).toBeVisible(); await fits(p)
+  await button(p, /^Goals/).click(); await p.getByText('Health & Fitness').click()
+  await expect(p.getByText(/^\d+% in the last 30 days$/).first()).toBeVisible(); await expect(p.getByText('Exercise', { exact: true })).toBeVisible(); await fits(p)
+  await button(p, 'Mark achieved').first().click(); await expect(p.getByText(/^Achieved Dec 18, 2026$/)).toBeVisible(); await expect(p.getByText(/real step toward/)).toBeVisible()
+  expect((await saved(p, 'ns_goals')).health['1yr'][0].achieved).toBe(ago(0)); await expect(p.getByText('Achieved', { exact: true })).toBeVisible()
+  await button(p, 'Undo').click(); expect((await saved(p, 'ns_goals')).health['1yr'][0].achieved).toBeUndefined()
+  await p.getByText('Career & Finance').click(); await expect(p.getByText(/No habits for this goal yet/)).toBeVisible()
+})
+
+test('the last 7 days recap, on Progress and in the Sunday check-in', async ({ open }) => {
+  const p = await open(); await tab(p, 'Progress'); await button(p, 'Your last 7 days').click()
+  const sheet = p.getByRole('dialog', { name: 'Your last 7 days' }); await expect(sheet).toContainText('Dec 11 – Dec 17'); await expect(sheet).toContainText('days you showed up'); await expect(sheet).toContainText('Most often: Exercise'); await fits(p)
+  const d = sampleData(); d.ns_weekly_checkin = []; const q = await open(d, new Date(2026, 11, 20, 10)); await expect(q.getByText('Weekly check-in')).toBeVisible(); await expect(q.getByText('days you showed up')).toBeVisible(); await fits(q)
+})
+
+// A pretend Android: records what Northstar asks the notification plugin to do
+const fakeAndroid = allow => {
+  window.calls = []; window.androidBridge = { postMessage() {} }
+  const methods = ['checkPermissions', 'requestPermissions', 'schedule', 'cancel'].map(name => ({ name, rtype: 'promise' }))
+  window.Capacitor = { PluginHeaders: [{ name: 'LocalNotifications', methods }], nativePromise: async (plugin, method, o) => {
+    if (plugin !== 'LocalNotifications') return
+    window.calls.push([method, o]); if (method.endsWith('Permissions')) return { display: window.allow ? 'granted' : 'denied' }
+    return {}
+  } }
+  window.allow = allow
+}
+test('reminder: Android only, asks permission, then plans reminders at the chosen time', async ({ open, page }) => {
+  await page.addInitScript(fakeAndroid, false)
+  const p = await open(); await button(p, /Edit in Settings/).click(); const sw = p.getByRole('switch', { name: 'Daily reminder' }); await fits(p)
+  await sw.click(); await expect(p.getByRole('alert')).toContainText("didn't allow"); await expect(sw).toHaveAttribute('aria-checked', 'false')
+  await p.evaluate(() => { window.allow = true }); await sw.click(); await expect(sw).toHaveAttribute('aria-checked', 'true')
+  await p.locator('input[type=time]').fill('07:30'); expect(await saved(p, 'ns_reminder')).toEqual({ on: true, time: '07:30' })
+  const planned = () => p.evaluate(() => (window.calls.filter(c => c[0] === 'schedule').at(-1)?.[1].notifications || []).map(n => [n.title, new Date(n.schedule.at).getHours(), new Date(n.schedule.at).getMinutes()]))
+  await expect.poll(async () => (await planned())[0]).toEqual(['Today: Exercise', 7, 30]) // 7:30 today has passed, so the first is tomorrow, a Saturday without Read
+  await sw.click(); await expect.poll(async () => p.evaluate(() => window.calls.at(-1)[0])).toBe('cancel')
+})
+test('no reminder setting on the website', async ({ open }) => {
+  const p = await open(); await button(p, /Edit in Settings/).click(); await expect(p.getByText('Your name')).toBeVisible(); await expect(p.getByText('Daily reminder', { exact: true })).toHaveCount(0)
+})

@@ -21,17 +21,19 @@ export const KEYS = {
   tutorialV8:     'ns_tutorial_v8',
   videoSeen:      'ns_video_seen',
   visionCardHidden: 'ns_vision_card_hidden',
+  tutorialV84:    'ns_tutorial_v84',
+  reminder:       'ns_reminder',
 };
 
 function load(key, fallback) {
   try { const r = localStorage.getItem(key); return (r === null ? null : JSON.parse(r)) ?? fallback; }
   catch { return fallback; }
 }
-let onSave = null; // told about every save, so the Android widget stays up to date
-export function setOnSave(fn) { onSave = fn; }
+const onSave = []; // told about every save, so the Android widget and reminders stay up to date
+export function addOnSave(fn) { onSave.push(fn); }
 function save(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch(e) { console.warn('Storage error:', e); }
-  onSave?.();
+  onSave.forEach(fn => fn());
 }
 function getNextId() { const c = load(KEYS.nextId, 1); save(KEYS.nextId, c + 1); return c; }
 
@@ -67,8 +69,8 @@ export function markVideoSeen() { save(KEYS.videoSeen, true); }
 
 // ─── Tutorial ─────────────────────────────────────────────────────────────────
 export function isTutorialDone() { return load(KEYS.tutorialDone, false); }
-export function isWhatsNewDone() { return load(KEYS.tutorialV8, false); } // the short v8 tour for existing users
-export function setTutorialDone() { save(KEYS.tutorialDone, true); save(KEYS.tutorialV8, true); }
+export function isWhatsNewDone() { return load(KEYS.tutorialV84, false); } // the short tour of what's new, for existing users
+export function setTutorialDone() { save(KEYS.tutorialDone, true); save(KEYS.tutorialV8, true); save(KEYS.tutorialV84, true); }
 
 // ─── Theme ────────────────────────────────────────────────────────────────────
 export function getThemePref() { return load(KEYS.theme, true); } // default dark
@@ -446,6 +448,110 @@ export function getBestWorstDayInRange(startDate, endDate) {
   const scored = days.map(d => ({ date: d, pct: getCompletionForDay(d) })).sort((a, b) => b.pct - a.pct);
   return { best: scored[0], worst: scored[scored.length - 1] };
 }
+
+// ─── Fixing recent days ───────────────────────────────────────────────────────
+// Habits can be ticked for today and the 2 days before. Older days stay as they were.
+export const EDIT_DAYS = 2;
+export function canEditDay(date) { const t = today(); return date <= t && date >= addDays(t, -EDIT_DAYS); }
+export function setHabitDone(habitId, date, value) {
+  if (!canEditDay(date)) return false;
+  toggleHabitForDay(habitId, date, value);
+  return true;
+}
+// Yesterday's scheduled habits that weren't ticked, unless the reminder card was closed today
+const YESTERDAY_HIDDEN = 'ns_yesterday_hidden'; // kept out of KEYS: it only matters today
+export function getYesterdayMissed() {
+  if (load(YESTERDAY_HIDDEN, null) === today()) return [];
+  const y = addDays(today(), -1);
+  return getDayStats(y).habits.filter(h => !h.done);
+}
+export function hideYesterday() { save(YESTERDAY_HIDDEN, today()); }
+
+// ─── Showing up ───────────────────────────────────────────────────────────────
+// Days with at least one habit or task done. A total that never resets.
+function activeDays() {
+  const days = new Set();
+  Object.entries(getHabitLog()).forEach(([d, l]) => { if (Object.values(l).some(Boolean)) days.add(d); });
+  Object.values(getCountLog()).forEach(list => list.forEach(d => days.add(d)));
+  getTasks().forEach(t => { if (t.done && t.completedAt) days.add(t.completedAt); });
+  return days;
+}
+export function getDaysShowedUp() { return activeDays().size; }
+
+// Today's scheduled habits are all ticked, and that hasn't been celebrated yet today
+const DAY_DONE = 'ns_day_done';
+export function checkDayComplete() {
+  const habits = getDayStats(today()).habits;
+  if (!habits.length || habits.some(h => !h.done) || load(DAY_DONE, null) === today()) return false;
+  save(DAY_DONE, today());
+  return true;
+}
+
+// ─── Proof: how far each life area has come ───────────────────────────────────
+// Every tick and finished task in an area, with the habits done most often first.
+export function getAreaProof(areaId) {
+  const habits = getHabits().filter(h => h.area === areaId), log = getHabitLog(), counts = getCountLog();
+  const items = habits.map(h => ({
+    name: h.name,
+    count: Object.values(log).filter(l => l[h.id]).length + (counts[h.id] || []).length,
+  })).filter(x => x.count > 0).sort((a, b) => b.count - a.count);
+  const tasks = getTasks().filter(t => t.area === areaId && t.done).length;
+  const dates = [...habits.map(h => h.createdAt), getOnboardedAt()].filter(Boolean).sort();
+  return { items, tasks, total: items.reduce((n, x) => n + x.count, 0) + tasks, since: dates[0] || today() };
+}
+
+// ─── Goals ────────────────────────────────────────────────────────────────────
+// Goals are { area: { tier: [{ text, label, achieved? }] } }. achieved is the date it was marked.
+export function setGoalAchieved(areaId, tier, index, achieved) {
+  const goals = getGoals(), g = goals[areaId]?.[tier]?.[index];
+  if (!g) return goals;
+  if (achieved) g.achieved = today(); else delete g.achieved;
+  saveGoals(goals);
+  return goals;
+}
+export function getGoalHabits(areaId, text, goals = getGoals()) {
+  return getHabits().filter(h => h.area === areaId && getHabitGoal(h, goals) === text);
+}
+// How often a habit was done when it was due, over the last `days` days before today. null = nothing due yet.
+export function getConsistency(habit, days = 30) {
+  const t = today(), start = addDays(t, -days), log = getHabitLog();
+  if (habit.freq === 'count') {
+    const from = habit.createdAt && habit.createdAt > start ? habit.createdAt : start;
+    const span = dayNumber(t) - dayNumber(from);
+    if (span < 1) return null;
+    const ticks = ticksBetween(habit.id, from, addDays(t, -1)).length;
+    const expected = habit.count * span / (habit.period === 'month' ? 30 : 7);
+    return Math.min(100, Math.round(ticks / expected * 100));
+  }
+  let due = 0, done = 0;
+  for (let d = start; d < t; d = addDays(d, 1)) if (isHabitScheduled(habit, d)) { due++; if (log[d]?.[habit.id]) done++; }
+  return due ? Math.round(done / due * 100) : null;
+}
+
+// ─── Weekly recap ─────────────────────────────────────────────────────────────
+// The 7 days before today
+export function getWeekRecap() {
+  const end = addDays(today(), -1), start = addDays(end, -6), days = getDaysInRange(start, end);
+  const stats = getStatsForDays(days), active = activeDays(), log = getHabitLog(), counts = getCountLog();
+  const habits = getHabits(), goals = getGoals();
+  const timesDone = h => days.filter(d => log[d]?.[h.id]).length + ticksBetween(h.id, start, end, counts).length;
+  const ranked = habits.map(h => ({ name: h.name, times: timesDone(h) })).filter(x => x.times).sort((a, b) => b.times - a.times);
+  const goalsMoved = [...new Set(habits.filter(h => timesDone(h) > 0).map(h => getHabitGoal(h, goals)).filter(Boolean))];
+  const done = stats.reduce((n, x) => n + x.done, 0), total = stats.reduce((n, x) => n + x.total, 0);
+  return {
+    start, end,
+    showedUp: days.filter(d => active.has(d)).length,
+    habitTimes: ranked.reduce((n, x) => n + x.times, 0),
+    tasksDone: getTasks().filter(t => t.done && t.completedAt >= start && t.completedAt <= end).length,
+    best: ranked[0] || null,
+    goalsMoved,
+    pct: total ? Math.round(done / total * 100) : null,
+  };
+}
+
+// ─── Daily reminder (Android app only) ────────────────────────────────────────
+export function getReminder() { return load(KEYS.reminder, { on: false, time: '20:00' }); }
+export function setReminder(r) { save(KEYS.reminder, r); }
 
 // ─── Goal progress calculation ────────────────────────────────────────────────
 export function calcGoalProgress(areaId, rangeDays) {

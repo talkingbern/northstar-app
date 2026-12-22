@@ -1,9 +1,10 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import {
   getDayStats, getStatsForDays, getWeekStats, getNotesForDay, getFirstActiveDate,
-  addNote, getDaysInRange, addDays, parseDate, formatDate, today
+  addNote, getDaysInRange, addDays, parseDate, formatDate, today, canEditDay, setHabitDone
 } from "../store";
-import { Icon, ScreenHeader, Segmented } from "../ui";
+import { Icon, ScreenHeader, Segmented, Sheet } from "../ui";
+import WeekRecap from "../WeekRecap";
 
 const SCALES = [["all","All time"],["year","Year"],["month","Month"],["week","Week"]];
 const W = 340, H = 210, PAD = { t: 14, r: 14, b: 26, l: 30 };
@@ -47,6 +48,7 @@ export default function ProgressScreen({ theme }) {
   const [pickerYear, setPickerYear] = useState(null); // year shown in the jump-to picker, null = closed
   const [noteFor, setNoteFor] = useState(null); // day whose note form is open
   const [noteText, setNoteText] = useState("");
+  const [showRecap, setShowRecap] = useState(false);
   const gesture = useRef(null);
   const svgRef = useRef(null);
 
@@ -230,6 +232,11 @@ export default function ProgressScreen({ theme }) {
           </div>
         )}
 
+        <button onClick={() => setShowRecap(true)} style={{ width:"100%", display:"flex", alignItems:"center", justifyContent:"space-between", padding:"12px 14px", marginBottom:12, background:S.card, border:`0.5px solid ${S.borderMed}`, borderRadius:12, cursor:"pointer", color:S.textPrimary, fontSize:14, fontWeight:500 }}>
+          Your last 7 days <span style={{ color:S.accent }}><Icon name="right"/></span>
+        </button>
+        {showRecap && <Sheet theme={S} title="Your last 7 days" onClose={() => setShowRecap(false)}><WeekRecap theme={S}/></Sheet>}
+
         {/* graph */}
         <div style={{ background: S.card, border: `0.5px solid ${S.border}`, borderRadius: 14, padding: "10px 6px 4px", position: "relative", touchAction: zoom > 1 ? "none" : "pan-y" }}
           onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onWheel={onWheel} onClick={onClick}>
@@ -296,7 +303,10 @@ export default function ProgressScreen({ theme }) {
         {/* habits + tasks for the day */}
         {sectionLabel("Habits")}
         {dayStats.habits.length === 0 && <div style={{ fontSize: 13, color: S.textHint, padding: "6px 0" }}>No habits scheduled this day.</div>}
-        {dayStats.habits.map(h => <div key={h.id}>{row(h.done, h.name)}</div>)}
+        {dayStats.habits.map(h => canEditDay(selDate)
+          ? <button key={h.id} role="checkbox" aria-checked={h.done} aria-label={`${h.name}, ${selLabel}`} onClick={() => { setHabitDone(h.id, selDate, !h.done); setTick(t => t + 1); }} style={{ display:"block", width:"100%", background:"none", border:"none", padding:0, textAlign:"left", cursor:"pointer" }}>{row(h.done, h.name)}</button>
+          : <div key={h.id}>{row(h.done, h.name)}</div>)}
+        {selDate !== todayStr && dayStats.habits.length > 0 && <div style={{ fontSize: 11, color: S.textHint, marginTop: 6 }}>{canEditDay(selDate) ? "Forgot to tick something? Tap it. You can change the last 2 days." : "Days older than 2 days can't be changed."}</div>}
 
         {sectionLabel("Tasks")}
         {dayStats.tasks.length + dayStats.repeats.length === 0 && <div style={{ fontSize: 13, color: S.textHint, padding: "6px 0" }}>No tasks due this day.</div>}
