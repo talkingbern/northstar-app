@@ -5,7 +5,7 @@ export const ago = n => { const d = new Date(2026, 11, 18 - n); return `${d.getF
 export function sampleData() {
   const log = {}; for (let i = 1; i < 120; i++) log[ago(i)] = { 1: i < 6 || (i % 3 > 0 && i !== 7), 2: i % 2 === 0 }
   return {
-    ns_onboarded: true, ns_onboarded_at: ago(120), ns_user: { name: 'Sam' }, ns_tutorial_done: true, ns_tutorial_v8: true, ns_tutorial_v84: true, ns_tutorial_v85: true, ns_next_id: 50,
+    ns_onboarded: true, ns_onboarded_at: ago(120), ns_user: { name: 'Sam' }, ns_tutorial_done: true, ns_tutorial_v8: true, ns_tutorial_v84: true, ns_tutorial_v85: true, ns_tutorial_v86: true, ns_next_id: 50,
     ns_vision: { career: 'I run a company that builds useful things.', health: 'I am strong and can run a half-marathon.' },
     ns_goals: { career: { '1yr': [{ text: 'Reach 100 users', label: '1 year' }] } },
     ns_habits: [{ id: 1, name: 'Exercise', area: 'health', createdAt: ago(120) }, { id: 2, name: 'Read', area: 'hobbies', createdAt: ago(120), days: [1, 3, 5] }, { id: 3, name: 'Gym', area: 'health', freq: 'count', count: 3, period: 'week', createdAt: ago(60) }],

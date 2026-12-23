@@ -26,6 +26,7 @@ export const KEYS = {
   tutorialV85:    'ns_tutorial_v85',
   tourOffered:    'ns_tour_offered',
   widgetShow:     'ns_widget_show',
+  tutorialV86:    'ns_tutorial_v86',
 };
 
 function load(key, fallback) {
@@ -72,9 +73,9 @@ export function markVideoSeen() { save(KEYS.videoSeen, true); }
 
 // ─── Tutorial ─────────────────────────────────────────────────────────────────
 export function isTutorialDone() { return load(KEYS.tutorialDone, false); }
-export function isWhatsNewDone() { return load(KEYS.tutorialV85, false); } // the short tour of what's new, for existing users
+export function isWhatsNewDone() { return load(KEYS.tutorialV86, false); } // the short tour of what's new, for existing users
 // Marks the current "what's new" as seen. Finishing the full tour also counts as having taken it.
-export function setWhatsNewDone() { save(KEYS.tutorialV8, true); save(KEYS.tutorialV84, true); save(KEYS.tutorialV85, true); }
+export function setWhatsNewDone() { save(KEYS.tutorialV8, true); save(KEYS.tutorialV84, true); save(KEYS.tutorialV85, true); save(KEYS.tutorialV86, true); }
 export function setTutorialDone() { save(KEYS.tutorialDone, true); setWhatsNewDone(); checkSetupTask(); }
 // New users are asked once whether they want the tour
 export function isTourOffered() { return load(KEYS.tourOffered, false) || isTutorialDone(); }
@@ -255,8 +256,8 @@ export function getStreakInfo(habit) {
   if (habit.freq === 'count') { const n = getPeriodStreak(habit); return { current: n, best: n, paused: false }; }
   const log = getHabitLog(), t = today();
   let current = 0, best = 0, missed = 0;
-  for (let d = habit.createdAt || Object.keys(log).sort()[0] || t; d <= t; d = addDays(d, 1)) {
-    if (!isHabitScheduled(habit, d)) continue;
+  for (let d = habit.createdAt ? weekStart(habit.createdAt) : Object.keys(log).sort()[0] || t; d <= t; d = addDays(d, 1)) {
+    if (isEarlyDay(habit, d) ? !(onSchedule(habit, d) && log[d]?.[habit.id]) : !isHabitScheduled(habit, d)) continue;
     if (log[d]?.[habit.id]) { current++; missed = 0; best = Math.max(best, current); }
     else if (d < t && ++missed >= 2) current = 0;
   }
@@ -322,7 +323,7 @@ function countingSince(h, date) {
 function getCountItems(h, date, countLog) {
   const none = { habit: h, done: 0, missed: 0 };
   const s = scheduleOn(h, date);
-  if (s.freq !== 'count' || (h.createdAt && date < h.createdAt)) return none;
+  if (s.freq !== 'count' || (h.createdAt && date < weekStart(h.createdAt))) return none;
   const done = ticksBetween(h.id, date, date, countLog).length;
   const p = getPeriod(s.period, date);
   if (date !== p.end || date >= today() || countingSince(h, date) > p.start) return { ...none, done, period: s.period };
@@ -419,12 +420,21 @@ export function getDaysInRange(startDate, endDate) {
 }
 export function subtractDays(n) { const d = new Date(); d.setDate(d.getDate() - n); return formatDate(d); }
 
-export function isHabitScheduled(h, date) {
-  if (h.createdAt && date < h.createdAt) return false;
+// Whether the schedule includes this day, ignoring when the habit was added
+function onSchedule(h, date) {
   const s = scheduleOn(h, date);
-  if (s.freq === 'count') return false; // these live under Tasks
+  if (s.freq === 'count') return false; // "N times" habits have no fixed days
   return s.freq === 'days' ? s.days.includes(parseDate(date).getDay()) : true;
 }
+export function isHabitScheduled(h, date) {
+  if (h.createdAt && date < h.createdAt) return false;
+  return onSchedule(h, date);
+}
+// Sunday of the week containing `date`
+export function weekStart(date) { return addDays(date, -parseDate(date).getDay()); }
+// Days earlier in the week a habit was added, before it was added. It can be ticked there
+// (you did it Monday, added it Friday). A tick counts; a blank isn't a miss.
+function isEarlyDay(h, date) { return !!h.createdAt && date < h.createdAt && date >= weekStart(h.createdAt); }
 
 // Everything that counts on a given day, and whether it was done.
 // A task counts on its due date, and on the day it was completed.
@@ -434,15 +444,17 @@ export function getStatsForDays(dates) { const saved = readSaved(); return dates
 export function getDayStats(date, saved = readSaved()) {
   const log = saved.habitLog[date] || {};
   const allHabits = saved.habits;
-  const habits = allHabits.filter(h => isHabitScheduled(h, date)).map(h => ({ ...h, done: !!log[h.id] }));
+  const habits = allHabits.filter(h => isHabitScheduled(h, date) || (isEarlyDay(h, date) && onSchedule(h, date)))
+    .map(h => ({ ...h, done: !!log[h.id], early: isEarlyDay(h, date) }));
+  const counted = habits.filter(h => !h.early || h.done);
   const tasks = saved.tasks
     .filter(t => t.due === date || t.completedAt === date || (date === today() && !t.done && t.due < date)) // today also shows overdue tasks
     .map(t => ({ ...t, done: !!t.completedAt && t.completedAt <= date }));
   // "N times per period" habits: every checkbox is its own item
   const repeats = allHabits.map(h => getCountItems(h, date, saved.countLog)).filter(r => r.done + r.missed > 0);
   const ticked = repeats.reduce((s, r) => s + r.done, 0), missed = repeats.reduce((s, r) => s + r.missed, 0);
-  const total = habits.length + tasks.length + ticked + missed;
-  const done = habits.filter(h => h.done).length + tasks.filter(t => t.done).length + ticked;
+  const total = counted.length + tasks.length + ticked + missed;
+  const done = counted.filter(h => h.done).length + tasks.filter(t => t.done).length + ticked;
   return { date, habits, tasks, repeats, total, done, pct: total ? Math.round((done / total) * 100) : null };
 }
 export function getCompletionForDay(date) { return getDayStats(date).pct ?? 0; }
@@ -455,9 +467,11 @@ export function getWeekStats(date) {
   getStatsForDays(getDaysInRange(start, end).filter(d => d <= today())).forEach(s => { done += s.done; total += s.total; });
   return { start, end, done, total, pct: total ? Math.round((done / total) * 100) : null };
 }
+// Where Progress starts. Never later than this Sunday, so a new user can fill in the start of the week.
 export function getFirstActiveDate() {
   const dates = [getOnboardedAt(), ...getHabits().map(h => h.createdAt), ...getTasks().map(t => t.createdAt)].filter(Boolean).sort();
-  return dates[0] || today();
+  const first = dates[0] || today(), sunday = weekStart(today());
+  return first < sunday ? first : sunday;
 }
 export function getNotesForDay(date) { return getNotes().filter(n => n.date === date); }
 export function getBestWorstHabitInRange(startDate, endDate) {
@@ -473,23 +487,29 @@ export function getBestWorstDayInRange(startDate, endDate) {
   return { best: scored[0], worst: scored[scored.length - 1] };
 }
 
-// ─── Fixing recent days ───────────────────────────────────────────────────────
-// Habits can be ticked for today and the 2 days before. Older days stay as they were.
-export const EDIT_DAYS = 2;
-export function canEditDay(date) { const t = today(); return date <= t && date >= addDays(t, -EDIT_DAYS); }
+// ─── Changing earlier days ────────────────────────────────────────────────────
+// Any day of this Sunday–Saturday week, up to today, can be changed in Progress. Older weeks stay.
+export function canEditDay(date) { const t = today(); return date <= t && date >= weekStart(t); }
 export function setHabitDone(habitId, date, value) {
   if (!canEditDay(date)) return false;
   toggleHabitForDay(habitId, date, value);
   return true;
 }
-// Yesterday's scheduled habits that weren't ticked, unless the reminder card was closed today
-const YESTERDAY_HIDDEN = 'ns_yesterday_hidden'; // kept out of KEYS: it only matters today
-export function getYesterdayMissed() {
-  if (load(YESTERDAY_HIDDEN, null) === today()) return [];
-  const y = addDays(today(), -1);
-  return getDayStats(y).habits.filter(h => !h.done);
+// "N times" habits that can be ticked on a day, with that day's ticks and the period's total
+export function getCountHabitsOn(date) {
+  const log = getCountLog();
+  return getHabits().filter(h => scheduleOn(h, date).freq === 'count' && !(h.createdAt && date < weekStart(h.createdAt))).map(h => {
+    const s = scheduleOn(h, date), p = getPeriod(s.period, date);
+    return { habit: h, count: s.count, period: s.period, ticks: ticksBetween(h.id, date, date, log).length, periodTicks: ticksBetween(h.id, p.start, p.end, log).length };
+  });
 }
-export function hideYesterday() { save(YESTERDAY_HIDDEN, today()); }
+export function setCountTick(id, date, on) {
+  if (!canEditDay(date)) return false;
+  const has = (getCountLog()[id] || []).includes(date);
+  if (on && !has) addTick(id, date);
+  if (!on && has) removeTick(id, date);
+  return true;
+}
 
 // ─── Showing up ───────────────────────────────────────────────────────────────
 // Days with at least one habit or task done. A total that never resets.
@@ -512,13 +532,6 @@ export function getOverallStreak() {
   }
   return { current, best, paused: current > 0 && missed === 1 };
 }
-// Earlier days (within the last 2) on which a "N times" habit can still be ticked: same period only
-export function getTickDays(habit) {
-  const { start } = getPeriodStatus(habit), t = today(), out = [];
-  for (let i = 1; i <= EDIT_DAYS; i++) { const d = addDays(t, -i); if (d >= start && (!habit.createdAt || d >= habit.createdAt)) out.push(d); }
-  return out.reverse();
-}
-
 // ─── Widget ───────────────────────────────────────────────────────────────────
 export function getWidgetShow() { return load(KEYS.widgetShow, 'both'); } // both | tasks
 export function setWidgetShow(v) { save(KEYS.widgetShow, v); }

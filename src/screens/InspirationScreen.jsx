@@ -42,7 +42,7 @@ function ThemeDeck({ tag, onClose }) {
   );
 }
 
-export default function InspirationScreen({ theme:S }) {
+export default function InspirationScreen({ theme:S, onOpenSettings }) {
   const [deck, setDeck]         = useState(null); // theme name
   const [sheet, setSheet]       = useState(null); // notes | future
   const [notes, setNotes]       = useState(getNotes);
@@ -79,7 +79,7 @@ export default function InspirationScreen({ theme:S }) {
 
   return (
     <div>
-      <ScreenHeader theme={S} title="Inspire" sub="Fuel for the long road"/>
+      <ScreenHeader theme={S} title="Inspire" sub="Fuel for the long road" onSettings={onOpenSettings}/>
 
       {/* Today's quote */}
       <div style={{ margin:"14px 16px 0", borderRadius:18, padding:"20px 22px 22px", background:gradient(quote.tag), minHeight:270, display:"flex", flexDirection:"column", justifyContent:"space-between" }}>

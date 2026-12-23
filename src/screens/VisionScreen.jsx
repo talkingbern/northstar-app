@@ -19,7 +19,7 @@ export default function VisionScreen({ theme:S, onOpenSettings, pane, setPane })
   return (
     <div {...swipe} style={{ minHeight:"80vh" }}>
       <ScreenHeader theme={S} title={onGoals ? "My Goals" : "My Vision"} sub={onGoals ? "The steps toward your 4-year vision" : "Who do you want to be in 4 years?"}
-        right={<button onClick={onOpenSettings} aria-label="Settings" style={{ width:32, height:32, borderRadius:"50%", background:S.surface, border:`0.5px solid ${S.borderMed}`, display:"flex", alignItems:"center", justifyContent:"center", cursor:"pointer", color:S.textSecondary, padding:0 }}><Icon name="gear"/></button>}/>
+        onSettings={onOpenSettings}/>
 
       <Segmented theme={S} value={pane} onChange={setPane} options={[["vision", `Vision ${completed}/6`], ["goals", totalGoals ? `Goals · ${totalGoals}` : "Goals"]]} style={{ margin:"14px 16px 14px" }}/>
 
@@ -34,7 +34,7 @@ export default function VisionScreen({ theme:S, onOpenSettings, pane, setPane })
           const since = parseDate(proof.since).toLocaleDateString("en-US", { month:"short", day:"numeric" });
           return (
             <div key={area.id} style={{ background:S.card, border:`0.5px solid ${hasVision?S.borderMed:S.border}`, borderRadius:12, margin:"0 16px 10px", overflow:"hidden" }}>
-              <div onClick={() => hasVision ? setExpandedId(isExpanded ? null : area.id) : onOpenSettings()} style={{ display:"flex", alignItems:"center", gap:12, padding:"13px 14px", cursor:"pointer", userSelect:"none" }}>
+              <div onClick={() => hasVision ? setExpandedId(isExpanded ? null : area.id) : onOpenSettings(area.id)} style={{ display:"flex", alignItems:"center", gap:12, padding:"13px 14px", cursor:"pointer", userSelect:"none" }}>
                 <AreaBadge area={area}/>
                 <div style={{ flex:1, minWidth:0 }}>
                   <div style={{ fontSize:14, fontWeight:500, color:S.textPrimary }}>{area.title}</div>
@@ -61,7 +61,7 @@ export default function VisionScreen({ theme:S, onOpenSettings, pane, setPane })
             </div>
           );
         })}
-        <button onClick={onOpenSettings} style={{ display:"block", margin:"4px auto 0", padding:10, fontSize:13, fontWeight:500, color:S.accent, background:"none", border:"none", cursor:"pointer" }}>Edit my vision in Settings →</button>
+        <button onClick={() => onOpenSettings("vision")} style={{ display:"block", margin:"4px auto 0", padding:10, fontSize:13, fontWeight:500, color:S.accent, background:"none", border:"none", cursor:"pointer" }}>Edit my vision in Settings →</button>
       </>)}
       <div style={{ height:16 }}/>
     </div>

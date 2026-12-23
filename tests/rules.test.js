@@ -177,16 +177,18 @@ describe('damaged storage', () => {
 })
 
 describe('8.4', () => {
-  it('lets today and the 2 days before be changed, nothing older and nothing ahead', () => {
-    go('2026-12-18'); const h = s.addHabit({ name: 'Run', area: 'health' }); go('2026-12-22')
-    expect(['2026-12-23', '2026-12-22', '2026-12-21', '2026-12-20', '2026-12-19'].map(s.canEditDay)).toEqual([false, true, true, true, false])
-    expect(s.setHabitDone(h.id, '2026-12-19', true)).toBe(false); expect(s.setHabitDone(h.id, '2026-12-21', true)).toBe(true)
-    expect(s.getHabitLog()).toEqual({ '2026-12-21': { [h.id]: true } }); expect(s.getStreak(habit(h.id))).toBe(1)
+  it('lets any day of this week up to today be changed, nothing older and nothing ahead', () => {
+    go('2026-12-10'); const h = s.addHabit({ name: 'Run', area: 'health' }); go('2026-12-18') // Friday
+    expect(['2026-12-19', '2026-12-18', '2026-12-14', '2026-12-13', '2026-12-12'].map(s.canEditDay)).toEqual([false, true, true, true, false])
+    expect(s.setHabitDone(h.id, '2026-12-12', true)).toBe(false); expect(s.setHabitDone(h.id, '2026-12-14', true)).toBe(true)
+    expect(s.getHabitLog()).toEqual({ '2026-12-14': { [h.id]: true } })
   })
-  it('lists yesterday\'s unticked habits until hidden for the day', () => {
-    go('2026-12-18'); const a = s.addHabit({ name: 'A', area: 'health' }), b = s.addHabit({ name: 'B', area: 'health' }); s.toggleHabitForDay(a.id, '2026-12-18', true)
-    go('2026-12-19'); expect(s.getYesterdayMissed().map(h => h.name)).toEqual(['B']); s.hideYesterday(); expect(s.getYesterdayMissed()).toEqual([])
-    go('2026-12-20'); expect(s.getYesterdayMissed().map(h => h.name)).toEqual(['A', 'B']); void b
+  it('a habit added mid-week can be ticked earlier that week: a tick counts, a blank is no miss', () => {
+    go('2026-12-18'); const h = s.addHabit({ name: 'A', area: 'health' })
+    expect(s.getFirstActiveDate()).toBe('2026-12-13'); expect(s.getDayStats('2026-12-14')).toMatchObject({ total: 0, pct: null })
+    expect(s.getDayStats('2026-12-14').habits.map(x => [x.name, x.early])).toEqual([['A', true]]); expect(s.getDayStats('2026-12-12').habits).toEqual([])
+    s.setHabitDone(h.id, '2026-12-14', true); expect(s.getDayStats('2026-12-14')).toMatchObject({ total: 1, done: 1 }); expect(s.getDayStats('2026-12-15').total).toBe(0)
+    expect(s.getStreakInfo(habit(h.id))).toEqual({ current: 1, best: 1, paused: false })
   })
   it('counts days shown up, and celebrates a finished day once', () => {
     go('2026-12-18'); const a = s.addHabit({ name: 'A', area: 'health' }), g = s.addHabit({ name: 'G', area: 'health', freq: 'count', count: 2, period: 'week' })
@@ -239,13 +241,14 @@ describe('8.5', () => {
     s.addTick(g.id); expect(s.getOverallStreak()).toEqual({ current: 4, best: 4, paused: false })
     go('2026-12-18'); expect(s.getOverallStreak()).toEqual({ current: 0, best: 4, paused: false })
   })
-  it('ticks a weekly habit on an earlier day of the same week, at most 2 days back', () => {
+  it('ticks a weekly habit on any earlier day of this week, even before it was added', () => {
     go('2026-12-16'); const g = s.addHabit({ name: 'Gym', area: 'health', freq: 'count', count: 3, period: 'week' })
-    expect(s.getTickDays(habit(g.id))).toEqual([]) // made today
-    s.updateHabit(g.id, { ...habit(g.id), createdAt: undefined }); const all = s.getHabits(); all[0].createdAt = '2026-12-01'; localStorage.setItem('ns_habits', JSON.stringify(all))
-    expect(s.getTickDays(habit(g.id))).toEqual(['2026-12-14', '2026-12-15'])
-    s.addTick(g.id, '2026-12-14'); s.addTick(g.id); expect(s.getCountLog()[g.id]).toEqual(['2026-12-14', '2026-12-16'])
-    go('2026-12-21'); expect(s.getTickDays(habit(g.id))).toEqual(['2026-12-20']) // Monday of a new week: only Sunday is this week
+    expect(s.getCountHabitsOn('2026-12-14')).toMatchObject([{ count: 3, ticks: 0, periodTicks: 0 }]); expect(s.getCountHabitsOn('2026-12-12')).toEqual([])
+    expect(s.setCountTick(g.id, '2026-12-14', true)).toBe(true); s.setCountTick(g.id, '2026-12-14', true); s.addTick(g.id)
+    expect(s.getCountLog()[g.id]).toEqual(['2026-12-14', '2026-12-16']); expect(s.getCountHabitsOn('2026-12-14')[0]).toMatchObject({ ticks: 1, periodTicks: 2 })
+    expect(s.getDayStats('2026-12-14').repeats[0].done).toBe(1); expect(s.setCountTick(g.id, '2026-12-12', true)).toBe(false)
+    s.setCountTick(g.id, '2026-12-14', false); expect(s.getCountLog()[g.id]).toEqual(['2026-12-16'])
+    go('2026-12-21'); expect(s.setCountTick(g.id, '2026-12-17', true)).toBe(false) // Monday of a new week: last week is closed
   })
   it('edits a task', () => {
     go('2026-12-18'); const t = s.addTask({ name: 'Call', area: 'health', due: '2026-12-18' })

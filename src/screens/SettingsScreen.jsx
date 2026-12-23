@@ -12,11 +12,17 @@ export default function SettingsScreen({ theme, onBack, openArea, onStartTour })
   const [username, setUsername]         = useState(() => getUser().name || "");
   const [visions, setVisions]           = useState(getVision);
   const [visionDrafts, setVisionDrafts] = useState(getVision);
-  const [openVisionArea, setOpenVisionArea] = useState(openArea || null);
+  // openArea: a vision area to write, "vision", or "habits". That section starts open and in view.
+  const isArea = AREAS.some(a => a.id === openArea);
+  const [openVisionArea, setOpenVisionArea] = useState(isArea ? openArea : null);
+  const [open, setOpen] = useState(() => ({ vision: isArea || openArea === "vision", habits: openArea === "habits" }));
   const [widgetShow, setWidgetShowState] = useState(getWidgetShow);
-  const visionRef = useRef(null);
-  // Opened to write a vision: go straight to it
-  useEffect(() => { if (openArea) visionRef.current?.scrollIntoView({ block:"start" }); }, [openArea]);
+  const visionRef = useRef(null), habitsRef = useRef(null);
+  useEffect(() => {
+    const el = openArea === "habits" ? habitsRef.current : openArea ? visionRef.current : null;
+    if (el) el.scrollIntoView({ block:"start" }); else window.scrollTo(0, 0);
+  }, [openArea]);
+  const toggle = id => setOpen(o => ({ ...o, [id]: !o[id] }));
   const [showAddHabit, setShowAddHabit] = useState(false);
   const [editingId, setEditingId]       = useState(null);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
@@ -51,18 +57,32 @@ export default function SettingsScreen({ theme, onBack, openArea, onStartTour })
   }
   function handleReset() { localStorage.clear(); window.location.reload(); }
 
+  // A section title you tap to open or close, with a one-line summary
+  function sectionHead(id, title, summary) {
+    return (
+      <button onClick={() => toggle(id)} aria-expanded={!!open[id]} style={{ display:"flex", alignItems:"center", gap:10, width:"calc(100% - 32px)", margin:"14px 16px 8px", padding:"13px 14px", background:S.card, border:`0.5px solid ${S.border}`, borderRadius:12, cursor:"pointer", textAlign:"left", fontFamily:"inherit" }}>
+        <span style={{ flex:1, minWidth:0 }}>
+          <span style={{ display:"block", fontSize:14, fontWeight:500, color:S.textPrimary }}>{title}</span>
+          <span style={{ display:"block", fontSize:12, color:S.textSecondary, marginTop:2 }}>{summary}</span>
+        </span>
+        <span style={{ color:S.textHint, transform:open[id]?"rotate(180deg)":"none", transition:"transform 0.2s" }}><Icon name="down"/></span>
+      </button>
+    );
+  }
+
   return (
     <div style={{ background:S.bg, minHeight:"100vh", paddingBottom:40 }}>
-      <div style={{ background:S.card, borderBottom:`0.5px solid ${S.border}`, padding:"14px 20px 12px" }}>
-        <div style={{ display:"flex", alignItems:"center", gap:12, marginBottom:4 }}>
-          <button onClick={onBack} style={{ background:"none", border:"none", fontSize:22, cursor:"pointer", color:S.textPrimary, padding:0, lineHeight:1 }}>←</button>
+      {/* Stays at the top while scrolling, so Back is always in reach */}
+      <div style={{ position:"sticky", top:0, zIndex:30, background:S.card, borderBottom:`0.5px solid ${S.border}`, padding:"8px 16px 8px 8px" }}>
+        <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+          <button onClick={onBack} aria-label="Back" style={{ width:40, height:40, display:"flex", alignItems:"center", justifyContent:"center", background:"none", border:"none", cursor:"pointer", color:S.textPrimary, padding:0 }}><Icon name="left" size={22}/></button>
           <NorthstarLogo size={18} isDark={S.isDark}/>
-          <h1 style={{ fontSize:22, fontWeight:500, color:S.textPrimary }}>Settings</h1>
+          <h1 style={{ fontSize:20, fontWeight:500, color:S.textPrimary }}>Settings</h1>
         </div>
       </div>
 
       {/* Profile */}
-      <div style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:S.textHint, textTransform:"uppercase", padding:"18px 20px 8px" }}>Profile</div>
+      <div style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:S.textHint, textTransform:"uppercase", padding:"14px 20px 6px" }}>Profile</div>
       <div style={{ background:S.card, border:`0.5px solid ${S.border}`, borderRadius:12, margin:"0 16px", padding:14 }}>
         <div style={{ fontSize:12, color:S.textSecondary, marginBottom:6 }}>Your name</div>
         <div style={{ display:"flex", gap:8 }}>
@@ -74,7 +94,7 @@ export default function SettingsScreen({ theme, onBack, openArea, onStartTour })
       </div>
 
       {/* Theme */}
-      <div style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:S.textHint, textTransform:"uppercase", padding:"18px 20px 8px" }}>Appearance</div>
+      <div style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:S.textHint, textTransform:"uppercase", padding:"14px 20px 6px" }}>Appearance</div>
       <div style={{ background:S.card, border:`0.5px solid ${S.border}`, borderRadius:12, margin:"0 16px", padding:14 }}>
         <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between" }}>
           <div>
@@ -99,8 +119,8 @@ export default function SettingsScreen({ theme, onBack, openArea, onStartTour })
       )}
 
       {/* Vision editing */}
-      <div ref={visionRef} style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:S.textHint, textTransform:"uppercase", padding:"18px 20px 8px" }}>My Vision — 4 Years</div>
-      <div style={{ background:S.card, border:`0.5px solid ${S.border}`, borderRadius:12, margin:"0 16px", overflow:"hidden" }}>
+      <div ref={visionRef} style={{ scrollMarginTop:64 }}>{sectionHead("vision", "My vision", `${AREAS.filter(x => visions[x.id]?.trim()).length} of ${AREAS.length} areas written`)}</div>
+      {open.vision && <div style={{ background:S.card, border:`0.5px solid ${S.border}`, borderRadius:12, margin:"0 16px", overflow:"hidden" }}>
         {AREAS.map((area,i) => {
           const isOpen = openVisionArea===area.id;
           const text = visions[area.id];
@@ -138,11 +158,11 @@ export default function SettingsScreen({ theme, onBack, openArea, onStartTour })
             </div>
           );
         })}
-      </div>
+      </div>}
 
       {/* Home screen widget, Android app only */}
       {isAndroidApp() && (<>
-        <div style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:S.textHint, textTransform:"uppercase", padding:"18px 20px 8px" }}>Home screen widget</div>
+        <div style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:S.textHint, textTransform:"uppercase", padding:"14px 20px 6px" }}>Home screen widget</div>
         <div style={{ background:S.card, border:`0.5px solid ${S.border}`, borderRadius:12, margin:"0 16px", padding:14 }}>
           <div style={{ fontSize:12, color:S.textSecondary, lineHeight:1.5, marginBottom:10 }}>What the widget shows</div>
           <Segmented theme={S} value={widgetShow} onChange={v => { setWidgetShow(v); setWidgetShowState(v); }} options={[["both","Habits and tasks"],["tasks","Tasks only"]]}/>
@@ -151,7 +171,7 @@ export default function SettingsScreen({ theme, onBack, openArea, onStartTour })
 
       {/* Daily reminder, Android app only */}
       {isAndroidApp() && (<>
-        <div style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:S.textHint, textTransform:"uppercase", padding:"18px 20px 8px" }}>Daily reminder</div>
+        <div style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:S.textHint, textTransform:"uppercase", padding:"14px 20px 6px" }}>Daily reminder</div>
         <div style={{ background:S.card, border:`0.5px solid ${S.border}`, borderRadius:12, margin:"0 16px", padding:14 }}>
           <div style={{ display:"flex", alignItems:"center", gap:12 }}>
             <div style={{ flex:1, fontSize:12, color:S.textSecondary, lineHeight:1.5 }}>One reminder a day, only if habits are left. It shows the goal they're for.</div>
@@ -169,9 +189,10 @@ export default function SettingsScreen({ theme, onBack, openArea, onStartTour })
       </>)}
 
       {/* Habits */}
-      <div style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:S.textHint, textTransform:"uppercase", padding:"18px 20px 8px", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
-        <span>My Habits</span>
-        <button onClick={()=>{ setShowAddHabit(v=>!v); setEditingId(null); }} style={{ fontSize:12, color:S.accent, background:"none", border:"none", cursor:"pointer", fontFamily:"inherit", fontWeight:500 }}>
+      <div ref={habitsRef} style={{ scrollMarginTop:64 }}>{sectionHead("habits", "My habits", habits.length ? `${habits.length} habit${habits.length === 1 ? "" : "s"}` : "None yet")}</div>
+      {open.habits && (<>
+      <div style={{ display:"flex", justifyContent:"flex-end", margin:"-2px 16px 8px" }}>
+        <button onClick={()=>{ setShowAddHabit(v=>!v); setEditingId(null); }} style={{ fontSize:13, color:S.accent, background:"none", border:"none", cursor:"pointer", fontFamily:"inherit", fontWeight:500, padding:"4px 2px" }}>
           {showAddHabit?"Cancel":"+ Add habit"}
         </button>
       </div>
@@ -207,13 +228,14 @@ export default function SettingsScreen({ theme, onBack, openArea, onStartTour })
           );
         })}
       </div>
+      </>)}
 
       {/* Backup */}
-      <div style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:S.textHint, textTransform:"uppercase", padding:"18px 20px 8px" }}>Backup</div>
+      <div style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:S.textHint, textTransform:"uppercase", padding:"14px 20px 6px" }}>Backup</div>
       <BackupCard theme={S}/>
 
       {/* Danger zone */}
-      <div style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:S.textHint, textTransform:"uppercase", padding:"18px 20px 8px" }}>Danger zone</div>
+      <div style={{ fontSize:11, fontWeight:500, letterSpacing:"0.1em", color:S.textHint, textTransform:"uppercase", padding:"14px 20px 6px" }}>Danger zone</div>
       <div style={{ background:S.card, border:`0.5px solid ${S.border}`, borderRadius:12, margin:"0 16px", padding:14 }}>
         <div style={{ fontSize:14, fontWeight:500, color:"#C0392B", marginBottom:4 }}>Reset all data</div>
         <div style={{ fontSize:12, color:S.textSecondary, marginBottom:12 }}>Clears everything — vision, goals, habits, history, notes. You'll go back to onboarding.</div>

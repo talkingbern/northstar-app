@@ -14,7 +14,7 @@ const ICONS = {
   right:    <path d="M9 5l7 7-7 7"/>,
   pencil:   <path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19 4 20zM14 6.5L17.5 10"/>,
   trash:    <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>,
-  gear:     <><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M18.4 5.6l-2.2 2.2M7.8 16.2l-2.2 2.2"/></>,
+  gear:     <><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></>,
   warning:  <path d="M12 4L2.5 20h19L12 4zM12 10v5M12 17.5v.2"/>,
   bulb:     <path d="M9 18h6M10 21h4M8.5 15a6 6 0 117 0c-.6.5-1 1.2-1 2h-5c0-.8-.4-1.5-1-2z"/>,
   repeat:   <path d="M17 3l3 3-3 3M4 11V9a3 3 0 013-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 01-3 3H4"/>,
@@ -54,8 +54,15 @@ export function IconButton({ icon, label, onClick, color, size = 16 }) {
   );
 }
 
+// The Settings button at the top right of every main screen
+export function SettingsButton({ theme:S, onClick }) {
+  return (
+    <button onClick={onClick} aria-label="Settings" style={{ width:36, height:36, borderRadius:"50%", background:S.surface, border:`0.5px solid ${S.borderMed}`, display:"flex", alignItems:"center", justifyContent:"center", cursor:"pointer", color:S.textSecondary, padding:0 }}><Icon name="gear" size={18}/></button>
+  );
+}
+
 // Top of each main screen
-export function ScreenHeader({ theme:S, title, sub, right, children }) {
+export function ScreenHeader({ theme:S, title, sub, right, onSettings, children }) {
   return (
     <div style={{ background:S.card, borderBottom:`0.5px solid ${S.border}`, padding:"14px 20px 14px" }}>
       <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:6, minHeight:32 }}>
@@ -65,7 +72,7 @@ export function ScreenHeader({ theme:S, title, sub, right, children }) {
         </div>
         <div style={{ display:"flex", gap:8, alignItems:"center" }}>
           {right}
-          <button onClick={S.toggleTheme} style={{ background:"transparent", border:`1.5px solid ${S.themeBtnBorder}`, borderRadius:20, padding:"5px 12px", fontSize:12, fontWeight:500, color:S.themeBtnText, cursor:"pointer" }}>{S.isDark ? "Light" : "Dark"}</button>
+          {onSettings && <SettingsButton theme={S} onClick={() => onSettings()}/>}
         </div>
       </div>
       <h1 style={{ fontSize:26, fontWeight:500, color:S.textPrimary, fontFamily:"'DM Serif Display',serif" }}>{title}</h1>

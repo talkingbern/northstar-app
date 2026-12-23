@@ -28,21 +28,20 @@ const NAV = [
 // Full tour, offered to new users. Most of it is Today, Vision and Progress. `pane` picks the side
 // of the slider on Vision and Today.
 const TUTORIAL_STEPS = [
-  { screen:"habits",   pane:"habits", title:"Today is your home",        body:"Your habits for today live here. Tap one when it's done. Each habit has its own streak, and the top shows how many days in a row you've done anything at all. One missed day only pauses a streak." },
-  { screen:"habits",   pane:"tasks",  title:"Tasks and weekly habits",   body:"Swipe left for Tasks: one-off things with a due date. Tap a task to change it. Habits like 'gym 3 times a week' are here too." },
+  { screen:"habits",   pane:"habits", title:"Today is your home",        body:"Your habits for today live here, including ones like 'gym 3 times a week'. Tap one when it's done. Each habit has its own streak, and the top shows how many days in a row you've done anything at all. One missed day only pauses a streak." },
+  { screen:"habits",   pane:"tasks",  title:"Tasks and weekly habits",   body:"Swipe left for Tasks: one-off things with a due date. Tap a task to change it." },
   { screen:"vision",   pane:"vision", title:"Start with your vision",    body:"Where do you want to be in 4 years? Six areas of life, one or two sentences each. Your habits and tasks are what get you there." },
   { screen:"vision",   pane:"vision", title:"See the proof",             body:"Open an area to see everything you've done toward it so far. One area also shows up on Today each day, as a reminder of why." },
   { screen:"vision",   pane:"goals",  title:"Goals, for the steps between", body:"Swipe left for Goals. Link a habit to a goal and you'll see how consistent you've been." },
   { screen:"progress",                title:"Your progress, day by day", body:"Every day on one graph. Tap a day to see what you did and add a note. Tap the month or year above the graph to jump around." },
-  { screen:"progress",                title:"Forgot to tick something?", body:"Tap yesterday or the day before to fix it. 'Your last 7 days' gives you a quick recap of the week." },
+  { screen:"progress",                title:"Forgot to tick something?", body:"Tap any day this week and tick what you did. 'Your last 7 days' gives you a quick recap of the week." },
   { screen:"inspire",                 title:"When you need a push",      body:"A new quote and videos every day, plus your notes and messages to your future self." },
 ];
-// Short tour of what's new, shown once to people who used the app before 8.5
+// Short tour of what's new, shown once to people who used the app before 8.6
 const WHATS_NEW_STEPS = [
-  { screen:"habits",   pane:"habits", title:"Your overall streak",       body:"The top of Today now shows how many days in a row you've done something, whatever it was." },
-  { screen:"habits",   pane:"tasks",  title:"Change a task",             body:"Tap a task to change its name, life area or due date. No need to delete it and start over." },
-  { screen:"habits",   pane:"tasks",  title:"Weekly habits on the right day", body:"Went to the gym Monday but forgot to tick it? Open the habit and tap Mon under 'Did it on an earlier day?'." },
-  ...(isAndroidApp() ? [{ screen:"habits", pane:"habits", title:"Widget: just tasks, if you like", body:"In Settings you can make the home screen widget show only your tasks." }] : []),
+  { screen:"habits",   pane:"habits", title:"Weekly habits, with your habits", body:"Habits like 'gym 3 times a week' are now under Habits, below today's ones." },
+  { screen:"progress",                title:"Fix any day this week",     body:"Forgot to tick something? Tap a day this week here and tick it. That works for weekly habits too." },
+  { screen:"habits",   pane:"habits", title:"Settings, top right",       body:"Tap the gear at the top of any screen. Dark mode is in there now too." },
 ];
 
 // Weekly check-in faces, 1 (rough) to 5 (great)
@@ -101,7 +100,7 @@ export default function App() {
   }, []);
   useEffect(() => { if (onboarded) protectStorage(); }, [onboarded]);
 
-  function closeWelcome(openSettings) { setWelcomeBack(false); setShowSettings(openSettings); setScreen("habits"); setTodayPane("habits"); }
+  function closeWelcome(toHabits) { setWelcomeBack(false); if (toHabits) { setSettingsArea("habits"); setShowSettings(true); } setScreen("habits"); setTodayPane("habits"); }
 
   function toggleTheme() { const n = !isDark; setIsDark(n); setThemePref(n); }
 
@@ -130,10 +129,10 @@ export default function App() {
   );
 
   const SCREENS = {
-    vision:   <VisionScreen   theme={T} pane={visionPane} setPane={setVisionPane} onOpenSettings={() => setShowSettings(true)}/>,
+    vision:   <VisionScreen   theme={T} pane={visionPane} setPane={setVisionPane} onOpenSettings={openSettings}/>,
     habits:   <HabitsScreen   theme={T} pane={todayPane} setPane={setTodayPane} onOpenVision={() => { setVisionPane("vision"); setScreen("vision"); }} onOpenSettings={openSettings} onStartTour={startTour}/>,
-    progress: <ProgressScreen theme={T} navigate={setScreen}/>,
-    inspire:  <InspirationScreen theme={T} navigate={setScreen}/>,
+    progress: <ProgressScreen theme={T} navigate={setScreen} onOpenSettings={openSettings}/>,
+    inspire:  <InspirationScreen theme={T} navigate={setScreen} onOpenSettings={openSettings}/>,
   };
 
   const score = getOnboardingScore();

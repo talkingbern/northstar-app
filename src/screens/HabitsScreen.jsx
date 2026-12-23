@@ -1,15 +1,15 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import {
   getHabits, getTasks, addTask, deleteTask, completeTask, uncompleteTask, postponeTask,
   toggleHabitForDay, getHabitLog, today, addDays, parseDate, isHabitScheduled, getDayStats, getStreak, streakText, checkAndAddCelebration,
   getVisionOfTheDay, hideVisionCardToday, addTick, removeTick, getPeriodStatus, timesText, getGoals, getHabitGoal,
-  getStreakInfo, getYesterdayMissed, hideYesterday, setHabitDone, checkDayComplete, getDaysShowedUp, getAreaProof,
-  updateTask, getOverallStreak, getTickDays, shouldNudgeVision, hideVisionNudge, getSetupSteps
+  getStreakInfo, checkDayComplete, getDaysShowedUp, getAreaProof,
+  updateTask, getOverallStreak, shouldNudgeVision, hideVisionNudge, getSetupSteps
 } from "../store";
 import HabitSetup from "../HabitSetup";
 import NorthstarLogo from "../NorthstarLogo";
 import { VISION_AREAS, areaColor as colorOf, areaLabel } from "../areas";
-import { AreaPicker, Icon, IconButton, Segmented } from "../ui";
+import { AreaPicker, Icon, IconButton, Segmented, SettingsButton } from "../ui";
 import useSwipe from "../useSwipe";
 
 // Habits take about two months to form, so the big line waits until day 60
@@ -32,12 +32,8 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, onSt
   const [showUpcoming, setShowUpcoming] = useState(true);
   const [openRepeat, setOpenRepeat] = useState(null); // habit id whose checkboxes are showing
   const [celebration, setCelebration] = useState(null);
-  const [shareVisible, setShareVisible] = useState(false);
   const [dayDone, setDayDone] = useState(null); // vision line shown when all of today's habits are done
   const [toast, setToast] = useState(null);
-  const [yList, setYList] = useState(getYesterdayMissed); // yesterday's unticked habits, kept while being fixed
-  const [showYesterday, setShowYesterday] = useState(false);
-  const shownFor = useRef(today()); // the day yList belongs to
   const [editingTask, setEditingTask] = useState(null); // id of the task being changed
   const [showSetup, setShowSetup] = useState(false);
   const [nudge, setNudge] = useState(shouldNudgeVision);
@@ -50,7 +46,6 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, onSt
   const [vision, setVision] = useState(() => getVisionOfTheDay(VISION_AREAS.map(a => a.id)));
   function reload() {
     setTodayStr(today()); setNudge(shouldNudgeVision()); setVision(getVisionOfTheDay(VISION_AREAS.map(a => a.id))); setHabits(getHabits()); setTasks(getTasks()); setHabitLog(getHabitLog());
-    if (shownFor.current !== today()) { shownFor.current = today(); setYList(getYesterdayMissed()); setShowYesterday(false); }
   }
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 4500); return () => clearTimeout(t); }, [toast]);
   // Refresh when the app is reopened, so a new day starts fresh
@@ -89,7 +84,6 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, onSt
     else if (before.paused) setToast("You came back after a missed day. Your streak keeps going.");
     else if (!before.current && before.best >= 3) setToast("Day 1 again. Starting over is the hardest part, and you just did it.");
   }
-  function handleYesterday(id, done) { setHabitDone(id, addDays(todayStr, -1), done); reload(); }
   function handleCompleteTask(id) { completeTask(id); reload(); }
   function handleUncompleteTask(id) { uncompleteTask(id); reload(); }
   function handleDeleteTask(id) { deleteTask(id); reload(); }
@@ -124,7 +118,7 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, onSt
   const completedToday = tasks.filter(t => t.done && t.completedAt === todayStr);
   // "N times per period" habits, unfinished ones first
   const repeating     = habits.filter(h => h.freq === "count").map(h => ({ ...h, ...getPeriodStatus(h) })).sort((a,b) => a.complete - b.complete);
-  const openNow       = overdue.length + dueToday.length + repeating.filter(h => !h.complete).length;
+  const openNow       = overdue.length + dueToday.length;
   const stats = getDayStats(todayStr); // same numbers as the Progress screen
   const { total, done } = stats, pct = stats.pct ?? 0;
   const S = theme;
@@ -132,8 +126,6 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, onSt
   const goals = getGoals();
   const showedUp = getDaysShowedUp(), overall = getOverallStreak(), setup = getSetupSteps();
   const proof = vision ? getAreaProof(vision.areaId) : null;
-  const yesterday = addDays(todayStr, -1), yLog = habitLog[yesterday] || {};
-  const yLeft = yList.filter(h => !yLog[h.id]).length;
   function goalLine(h) { // the "why" under a habit
     const goal = getHabitGoal(h, goals);
     return goal && <div style={{ fontSize:12, color:S.textSecondary, marginTop:2, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>For: {goal}</div>;
@@ -231,14 +223,7 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, onSt
                 {date ? niceDate(date) : i+1}
               </button>
             ))}
-            {getTickDays(h).length > 0 && (
-              <div style={{ gridColumn:"1 / -1", display:"flex", alignItems:"center", gap:6, flexWrap:"wrap", fontSize:12, color:S.textHint, marginTop:2 }}>
-                <span>Did it on an earlier day?</span>
-                {getTickDays(h).map(d => (
-                  <button key={d} onClick={()=>{ addTick(h.id, d); reload(); }} aria-label={`${h.name}, add one for ${parseDate(d).toLocaleDateString("en-US", { weekday:"long" })}`} style={{ padding:"5px 11px", borderRadius:20, border:`1px solid ${S.borderMed}`, background:S.surface, color:S.textSecondary, fontSize:12, cursor:"pointer", fontFamily:"inherit" }}>+ {niceDate(d)}</button>
-                ))}
-              </div>
-            )}
+            <div style={{ gridColumn:"1 / -1", fontSize:11, color:S.textHint, marginTop:2 }}>Did it on another day this week? Tap that day in Progress.</div>
           </div>
         )}
       </div>
@@ -284,32 +269,6 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, onSt
         <div role="status" onClick={() => setToast(null)} style={{ position:"fixed", left:16, right:16, bottom:84, zIndex:120, background:S.textPrimary, color:S.card, borderRadius:12, padding:"12px 14px", fontSize:13, lineHeight:1.5, boxShadow:"0 6px 24px rgba(0,0,0,0.3)" }}>{toast}</div>
       )}
 
-      {/* Share overlay */}
-      {shareVisible && (
-        <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.7)", zIndex:200, display:"flex", alignItems:"center", justifyContent:"center", padding:24 }}>
-          <div style={{ background:S.card, borderRadius:16, padding:24, maxWidth:320, width:"100%", maxHeight:"85vh", overflowY:"auto" }}>
-            <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:16 }}>
-              <NorthstarLogo size={20} isDark={S.isDark}/>
-              <span style={{ fontSize:11, fontWeight:500, textTransform:"uppercase", letterSpacing:"0.1em", color:S.accent }}>Today's progress</span>
-            </div>
-            <div style={{ background:S.surface, borderRadius:12, padding:16, marginBottom:16 }}>
-              <div style={{ fontSize:28, fontWeight:600, color:S.textPrimary, marginBottom:4 }}>{pct}% complete</div>
-              <div style={{ fontSize:13, color:S.textSecondary, marginBottom:12 }}>{dayName}</div>
-              {todayHabits.filter(h=>isHabitDone(h.id)).map(h => (
-                <div key={h.id} style={{ display:"flex", alignItems:"center", gap:8, marginBottom:5 }}>
-                  <Icon name="check" size={13} color={S.accent} width={3}/>
-                  <span style={{ fontSize:13, color:S.textPrimary }}>{h.name}</span>
-                  <span style={{ fontSize:11, color:S.textHint, marginLeft:"auto" }}>{getStreak(h)}d streak</span>
-                </div>
-              ))}
-              <div style={{ marginTop:12, fontSize:11, color:S.textHint, textAlign:"center", fontStyle:"italic" }}>Northstar</div>
-            </div>
-            <p style={{ fontSize:12, color:S.textHint, marginBottom:16, textAlign:"center" }}>Screenshot this to share!</p>
-            <button onClick={() => setShareVisible(false)} style={{ width:"100%", padding:10, background:S.surface, border:`0.5px solid ${S.borderMed}`, borderRadius:8, fontSize:13, color:S.textPrimary, cursor:"pointer", fontFamily:"inherit" }}>Close</button>
-          </div>
-        </div>
-      )}
-
       {/* Header */}
       <div style={{ background:S.card, borderBottom:`0.5px solid ${S.border}`, padding:"14px 20px 14px" }}>
         <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:6 }}>
@@ -317,18 +276,7 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, onSt
             <NorthstarLogo size={18} isDark={S.isDark}/>
             <span style={{ fontSize:11, fontWeight:500, letterSpacing:"0.12em", color:S.textHint, textTransform:"uppercase" }}>Northstar</span>
           </div>
-          <div style={{ display:"flex", gap:8, alignItems:"center" }}>
-            <button onClick={() => setShareVisible(true)} aria-label="Share progress" style={{ background:"none", border:"none", cursor:"pointer", padding:0, display:"flex", alignItems:"center" }}>
-              <svg width="20" height="20" viewBox="0 0 100 100" fill="none">
-                <path d="M50 10 L50 65" stroke={S.textHint} strokeWidth="8" strokeLinecap="round"/>
-                <path d="M30 30 L50 10 L70 30" stroke={S.textHint} strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" fill="none"/>
-                <path d="M20 55 L20 82 Q20 88 26 88 L74 88 Q80 88 80 82 L80 55" stroke={S.textHint} strokeWidth="8" strokeLinecap="round" fill="none"/>
-              </svg>
-            </button>
-            <button onClick={S.toggleTheme} style={{ display:"flex", alignItems:"center", gap:6, background:"transparent", border:`1.5px solid ${S.themeBtnBorder}`, borderRadius:20, padding:"5px 12px", fontSize:12, fontWeight:500, color:S.themeBtnText, cursor:"pointer" }}>
-              {S.isDark?"Light":"Dark"}
-            </button>
-          </div>
+          <SettingsButton theme={S} onClick={() => onOpenSettings()}/>
         </div>
         <h1 style={{ fontSize:26, fontWeight:500, color:S.textPrimary, fontFamily:"'DM Serif Display',serif" }}>Today</h1>
         <p style={{ fontSize:13, color:S.textSecondary, marginTop:1 }}>{dayName}, {dateLabel}</p>
@@ -372,34 +320,6 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, onSt
         </div>
       )}
 
-      {/* Forgot to tick something yesterday? */}
-      {yList.length > 0 && (
-        <div style={{ margin:"12px 16px 0", background:S.card, border:`0.5px solid ${S.borderMed}`, borderRadius:12 }}>
-          <div style={{ display:"flex", alignItems:"center" }}>
-            <button onClick={() => setShowYesterday(v => !v)} aria-expanded={showYesterday} style={{ flex:1, display:"flex", alignItems:"center", gap:8, textAlign:"left", background:"none", border:"none", cursor:"pointer", padding:"11px 0 11px 14px", fontSize:13, color:S.textSecondary }}>
-              <Icon name="left" size={14} color={S.amber}/>
-              <span style={{ flex:1 }}>{yLeft ? `Yesterday: ${yLeft} not ticked. Did you do ${yLeft === 1 ? "it" : "any"}?` : "Yesterday is up to date."}</span>
-              <span style={{ color:S.textHint, transform:showYesterday?"rotate(180deg)":"none" }}><Icon name="down" size={14}/></span>
-            </button>
-            <IconButton icon="x" label="Hide yesterday" size={14} color={S.textHint} onClick={() => { hideYesterday(); setYList([]); }}/>
-          </div>
-          {showYesterday && (
-            <div style={{ padding:"0 14px 12px" }}>
-              {yList.map(h => {
-                const on = !!yLog[h.id], c = areaColor(h.area);
-                return (
-                  <button key={h.id} role="checkbox" aria-checked={on} aria-label={`${h.name}, yesterday`} onClick={() => handleYesterday(h.id, !on)} style={{ width:"100%", display:"flex", alignItems:"center", gap:10, padding:"8px 0", background:"none", border:"none", borderTop:`0.5px solid ${S.border}`, cursor:"pointer", textAlign:"left" }}>
-                    <span style={{ width:20, height:20, borderRadius:"50%", border:`1.5px solid ${on?c:S.borderMed}`, background:on?c:"transparent", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0 }}>{on && <Icon name="check" size={12} color={S.card} width={3}/>}</span>
-                    <span style={{ fontSize:13, color:S.textPrimary }}>{h.name}</span>
-                  </button>
-                );
-              })}
-              <div style={{ fontSize:11, color:S.textHint, marginTop:6 }}>Only tick what you really did. You can also fix the last 2 days in Progress.</div>
-            </div>
-          )}
-        </div>
-      )}
-
       {/* Habits / Tasks switch (also swipeable) */}
       <Segmented theme={S} value={pane} onChange={setPane} style={{ margin:"14px 16px 2px" }} options={[
         ["habits", `Habits ${todayHabits.filter(h=>isHabitDone(h.id)).length}/${todayHabits.length}`],
@@ -407,7 +327,7 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, onSt
       ]}/>
 
       {pane==="habits" && (<>
-        {label("My Habits", habits.length > 0 && <button onClick={() => onOpenSettings()} style={{ fontSize:12, color:S.accent, background:"none", border:"none", cursor:"pointer", fontFamily:"inherit", fontWeight:500 }}>Edit in Settings →</button>)}
+        {label("My Habits", habits.length > 0 && <button onClick={() => onOpenSettings("habits")} style={{ fontSize:12, color:S.accent, background:"none", border:"none", cursor:"pointer", fontFamily:"inherit", fontWeight:500 }}>Edit in Settings →</button>)}
         {habits.length === 0 && (
           <div style={{ margin:"0 16px 8px", background:S.card, border:`0.5px solid ${S.border}`, borderRadius:12, padding:"16px" }}>
             <div style={{ fontSize:14, fontWeight:500, color:S.textPrimary }}>Habits aren't set up yet</div>
@@ -416,8 +336,8 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, onSt
           </div>
         )}
         {showSetup && <HabitSetup theme={S} onClose={added => { setShowSetup(false); if (added) reload(); }}/>}
-        {habits.length > 0 && todayHabits.length === 0 && (
-          <div style={{ margin:"0 16px 8px", background:S.surface, borderRadius:10, padding:"14px 16px", fontSize:13, color:S.textSecondary }}>{habits.every(h=>h.freq==="count")?"Your habits are all a few times a week or month. Find them under Tasks.":"Nothing scheduled today. Rest day."}</div>
+        {habits.length > 0 && todayHabits.length === 0 && repeating.length === 0 && (
+          <div style={{ margin:"0 16px 8px", background:S.surface, borderRadius:10, padding:"14px 16px", fontSize:13, color:S.textSecondary }}>Nothing scheduled today. Rest day.</div>
         )}
         {todayHabits.map(h => {
           const color = areaColor(h.area);
@@ -440,6 +360,7 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, onSt
             </div>
           );
         })}
+        {repeating.length>0 && (<>{label("A few times a week or month")}{repeating.map(repeatRow)}</>)}
       </>)}
 
       {pane==="tasks" && (<>
@@ -455,8 +376,6 @@ export default function HabitsScreen({ theme, onOpenSettings, onOpenVision, onSt
 
         {overdue.length>0 && (<>{label("Overdue")}{overdue.map(t=>taskRow(t,"overdue"))}</>)}
         {dueToday.length>0 && (<>{overdue.length>0 && label("Due today")}{dueToday.map(t=>taskRow(t,"today"))}</>)}
-
-        {repeating.length>0 && (<>{label("Repeating")}{repeating.map(repeatRow)}</>)}
 
         {upcoming.length>0 && (<>
           {label(`Upcoming (${upcoming.length})`, <button onClick={()=>setShowUpcoming(v=>!v)} style={{ fontSize:12, color:S.textSecondary, background:"none", border:"none", cursor:"pointer", fontFamily:"inherit" }}>{showUpcoming?"Hide":"Show"}</button>)}

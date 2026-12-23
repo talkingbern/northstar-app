@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import {
   getDayStats, getStatsForDays, getWeekStats, getNotesForDay, getFirstActiveDate,
-  addNote, getDaysInRange, addDays, parseDate, formatDate, today, canEditDay, setHabitDone
+  addNote, getDaysInRange, addDays, parseDate, formatDate, today, canEditDay, setHabitDone, getCountHabitsOn, setCountTick
 } from "../store";
 import { Icon, ScreenHeader, Segmented, Sheet } from "../ui";
 import WeekRecap from "../WeekRecap";
@@ -36,7 +36,7 @@ function shiftAnchor(scale, anchor, dir) {
   return anchor;
 }
 
-export default function ProgressScreen({ theme }) {
+export default function ProgressScreen({ theme, onOpenSettings }) {
   const S = theme;
   const todayStr = today();
   const [tick, setTick] = useState(0);
@@ -83,6 +83,8 @@ export default function ProgressScreen({ theme }) {
   const dayStats = useMemo(() => getDayStats(selDate), [selDate, tick]);
   const weekStats = useMemo(() => getWeekStats(selDate), [selDate, tick]);
   const dayNotes = useMemo(() => getNotesForDay(selDate), [selDate, tick]);
+  const canEdit = canEditDay(selDate);
+  const countHabits = useMemo(() => canEdit ? getCountHabitsOn(selDate) : [], [selDate, tick, canEdit]);
   const weekBars = useMemo(() => getStatsForDays(getDaysInRange(weekStats.start, weekStats.end)).map(d => ({ date: d.date, pct: d.date > todayStr ? null : d.pct })), [weekStats.start, tick]);
 
   function resetView() { setZoom(1); setPan(0); }
@@ -197,7 +199,7 @@ export default function ProgressScreen({ theme }) {
 
   return (
     <div style={{ paddingBottom: 24 }}>
-      <ScreenHeader theme={S} title="Progress" sub="Daily completion over time" />
+      <ScreenHeader theme={S} title="Progress" sub="Daily completion over time" onSettings={onOpenSettings}/>
 
       <div style={{ padding: "14px 16px 0" }}>
         {/* scale tabs */}
@@ -301,20 +303,25 @@ export default function ProgressScreen({ theme }) {
         </div>
 
         {/* habits + tasks for the day */}
+        {/* Any day this week can be changed: daily habits, and "N times" habits ticked on that day */}
         {sectionLabel("Habits")}
-        {dayStats.habits.length === 0 && <div style={{ fontSize: 13, color: S.textHint, padding: "6px 0" }}>No habits scheduled this day.</div>}
-        {dayStats.habits.map(h => canEditDay(selDate)
+        {dayStats.habits.length + countHabits.length + (canEdit ? 0 : dayStats.repeats.length) === 0 && <div style={{ fontSize: 13, color: S.textHint, padding: "6px 0" }}>No habits scheduled this day.</div>}
+        {dayStats.habits.map(h => canEdit
           ? <button key={h.id} role="checkbox" aria-checked={h.done} aria-label={`${h.name}, ${selLabel}`} onClick={() => { setHabitDone(h.id, selDate, !h.done); setTick(t => t + 1); }} style={{ display:"block", width:"100%", background:"none", border:"none", padding:0, textAlign:"left", cursor:"pointer" }}>{row(h.done, h.name)}</button>
           : <div key={h.id}>{row(h.done, h.name)}</div>)}
-        {selDate !== todayStr && dayStats.habits.length > 0 && <div style={{ fontSize: 11, color: S.textHint, marginTop: 6 }}>{canEditDay(selDate) ? "Forgot to tick something? Tap it. You can change the last 2 days." : "Days older than 2 days can't be changed."}</div>}
-
-        {sectionLabel("Tasks")}
-        {dayStats.tasks.length + dayStats.repeats.length === 0 && <div style={{ fontSize: 13, color: S.textHint, padding: "6px 0" }}>No tasks due this day.</div>}
-        {dayStats.tasks.map(t => <div key={t.id}>{row(t.done, t.name, t.done && t.completedAt !== selDate ? "done early" : !t.done && selDate < todayStr ? "missed" : "")}</div>)}
-
-        {dayStats.repeats.map(({ habit, done, missed, period }) => Array.from({ length: done + missed }, (_, i) => (
+        {countHabits.map(c => (
+          <button key={c.habit.id} role="checkbox" aria-checked={c.ticks > 0} aria-label={`${c.habit.name}, ${selLabel}`} onClick={() => { setCountTick(c.habit.id, selDate, c.ticks === 0); setTick(t => t + 1); }} style={{ display:"block", width:"100%", background:"none", border:"none", padding:0, textAlign:"left", cursor:"pointer" }}>
+            {row(c.ticks > 0, c.habit.name, `${c.periodTicks} of ${c.count} this ${c.period}`)}
+          </button>
+        ))}
+        {!canEdit && dayStats.repeats.map(({ habit, done, missed, period }) => Array.from({ length: done + missed }, (_, i) => (
           <div key={`${habit.id}-${i}`}>{row(i < done, habit.name, i < done ? `${period}ly habit` : `missed that ${period}`)}</div>
         )))}
+        {selDate !== todayStr && <div style={{ fontSize: 11, color: S.textHint, marginTop: 6 }}>{canEdit ? "Tap a habit to tick it for this day. You can change any day this week." : "Only days in this week can be changed."}</div>}
+
+        {sectionLabel("Tasks")}
+        {dayStats.tasks.length === 0 && <div style={{ fontSize: 13, color: S.textHint, padding: "6px 0" }}>No tasks due this day.</div>}
+        {dayStats.tasks.map(t => <div key={t.id}>{row(t.done, t.name, t.done && t.completedAt !== selDate ? "done early" : !t.done && selDate < todayStr ? "missed" : "")}</div>)}
 
         {sectionLabel("Notes")}
         {dayNotes.map(nt => (
