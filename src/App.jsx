@@ -9,7 +9,6 @@ import NorthstarLogo from "./NorthstarLogo";
 import { makeTheme } from "./theme";
 import { Sheet } from "./ui";
 import WeekRecap from "./WeekRecap";
-import { isAndroidApp } from "./widget";
 import {
   isOnboarded, getThemePref, setThemePref, 
   getDueMessages, markMessageRead, shouldShowWeeklyCheckin,
